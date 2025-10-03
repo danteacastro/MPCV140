@@ -1,0 +1,13 @@
+/* Compiler name */
+compiler = MPC.EXE
+
+/* Header files */
+#include <16c621.h>
+#include <math.h>
+
+COMMAND  = +dINHX8M
+ERROR    = TIMER
+HEX      = TIMER
+LISTING  = TIMER
+OPTION   = v
+OBJECT   = TMR0

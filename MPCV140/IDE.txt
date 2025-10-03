@@ -1,0 +1,137 @@
+
+IDE (Integrated Development Environment for DOS)
+Features
+
+Published By:
+Byte Craft Limited
+421 King St. North 
+Waterloo, Ontario
+Canada   N2J 4E4
+
+For technical support please contact us at: support@bytecraft.com
+
+Byte Craft Limited
+421 King St. North 
+Waterloo, Ontario
+Canada  N2J 4E4
+
+Telephone: (519) 888-6911
+FAX:       (519) 746-6751
+Email:     info@bytecraft.com
+           http://www.bytecraft.com
+
+Copyright 1998 Byte Craft Limited Licensed Material. All Rights Reserved.
+
+The IDE program and all documentation of this program
+are protected by copyright.  No part of this publication may be
+reproduced, stored in a retrieval system, or transmitted in any form
+or by any means including electronic, mechanical, photocopying,
+recording or otherwise without the prior written permission of Byte
+Craft Limited.
+
+
+Table of Contents
+
+1   Main Menu
+2   Option Selection Screen
+3   Adding an Editor
+4   Adding Other Programs
+
+
+1 Main Menu
+
+The IDE has everything you need to create and compile your program:
+
+    * Assemble / Compile  Run the assembler or compiler you have chosen.
+
+    * Edit Source File    Edit the selected file.
+
+    * Save Current File   Save the selected file.
+
+    * Load New File       Select a new file to edit, assemble or compile.
+
+    * Option Selection    Pick the assembler or compiler you want to run,
+                          the source file, the assembler or compiler options
+                          and add other programs to the IDE menu.
+
+    * All options that are selected in the IDE are saved to disk when you
+      exit to DOS.  They are re-loaded the next time you run IDE.
+
+To select from the Main Menu, move the cursor bar with the arrow keys, or
+press the first letter of the menu line.
+
+To exit to DOS from the IDE, press ESC.
+
+Your own programs can be added to the IDE Main Menu through the <Menu ID>
+entries on the Option Selection screen.  For instructions on adding your
+own programs, see Adding Other Programs.
+
+
+2 Option Selection Screen
+
+The IDE Option Selection allows you to select an assembler or compiler,
+a source file and the options for running it.  These options are saved
+for you, and are reloaded the next time you run the IDE.
+
+    * Assembler / Compiler  The assembler or compiler to be used.  Add other
+                            Byte Craft programs to the "User Programs" area.
+
+    * Source File           The name of your source file.
+
+    * Source Extension     Automatically added to your source file name.
+
+    * Press <Enter> to select whether to generate the following files:
+      Error file   Listing file   Cross-reference file   Object file
+
+    * Press <Enter> to select type of hex dump file:
+        None              ASCII             Intel             S1
+        S2                S3                INHX8M            INHX8S
+        INHX16            INHX32
+
+    * Command Line Options  Enter additional command line options for the
+                            Assembler/Compiler.
+
+    * Editor                Press <Enter> to select and enter information
+                            about the editor (see following pages).
+
+    * <Menu ID 1>, etc.     Press <Enter> to select and enter information
+                            about additional programs you would like to run
+                            from IDE (see following pages).
+
+
+3 Adding an Editor
+
+  The IDE comes with Byte Craft Limited's BCLEDIT already installed. This
+  editor is designed to work with the Byte Craft Limited assemblers and
+  compilers to help you find any errors quickly and easily.
+
+  You can also change this to an editor of your choice, although other
+  editors cannot help you find compile errors.  To use another editor, move
+  the cursor to Editor, press <Enter> and enter the following information:
+
+    * Editor Name           The complete path and filename of your editor.
+
+    * Command Line          Any command line options that your editor
+                            requires including the file to be edited.  To
+                            automatically edit the current source file,
+                            type @source.ext.  This special name is replaced
+                            with the current source file.
+
+
+4 Adding Other Programs
+
+  The IDE allows you to add up to ten other programs to its IDE menu.
+  Select Option Selection from the IDE main menu, move the cursor to an
+  unused <Menu ID> and press <Enter>.  Enter the following information:
+
+    * Menu ID               Name or description you want on the IDE menu.
+
+    * Program Name          Full name of the program including the file
+                            extension and its path.
+
+    * Command Line          Filename or other information that is required
+                            on the command line.  The current sourcefile
+                            name can be used by typing @source.ext (full
+                            name) or @source (name minus extension).  Any
+                            other required arguments or switches can be
+                            entered here.

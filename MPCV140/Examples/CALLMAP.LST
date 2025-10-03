@@ -1,0 +1,145 @@
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  1
+
+
+                                  #pragma option v;
+                                  #include <16C61.H>
+#include <16C61.H> 
+        ^
+Error INCLUDE FILE NOT FOUND 16C61.H Unrecognized error: 10590.
+                                  #pragma option CallMap;
+
+                                  #pragma option v;
+
+                                  /*
+                                     These routines may be adapted for any purpose when
+                                     used with the MPC Code Development system.  No
+                                     warranty is implied or given as to their usability
+                                     for any purpose.
+
+                                          (c) Copyright 1995,1996
+
+                                          Byte Craft Limited
+                                          Waterloo, Ontario
+                                          Canada N2J 4E4
+                                          (519) 888-6911
+
+                                          Sherif Abdel-Kader
+
+                                    This example shows the use of the CallMap directive.
+                                    It displays the call tree of the program at the end
+                                    of the listing file. The tree starts at the root
+                                    level (main()) and shows function calls and their
+                                    respective levels. Functions that don't call one
+                                    another will appear in different branches of the
+                                    tree (for example, level2a() and level2b()). Using
+                                    this information, one can reuse the RAM locations
+                                    for local variables across these functions.
+                                  */
+
+                                  unsigned int Scratch0, Scratch1;
+unsigned int Scratch0, Scratch1; 
+                      ^
+Error RAM ADDRESS OUT OF RANGE Out of RAM space
+unsigned int Scratch0, Scratch1; 
+                                ^
+Error RAM ADDRESS OUT OF RANGE Out of RAM space
+
+                                  void level4()
+                                  {
+
+0028 0002    RETURN               }
+                                  void level3()
+                                  {
+0029 E028    CALL   0028h          level4();
+
+002A 0002    RETURN               }
+                                  void level2a()
+                                  {
+0018                                int  y @ Scratch0;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  2
+
+
+0019                                char d @ Scratch1;
+
+002B E029    CALL   0029h           level3();
+002C 0002    RETURN               }
+
+                                  void level2b()
+                                  {
+0018                                int  x @ Scratch0;
+0019                                char c @ Scratch1;
+
+002D E029    CALL   0029h           level3();
+002E 0002    RETURN               }
+
+                                  void level1a()
+                                  {
+
+002F E02B    CALL   002Bh           level2a();
+0030 E02D    CALL   002Dh           level2b();
+0031 0002    RETURN               }
+
+                                  void level1b()
+                                  {
+0032 E02B    CALL   002Bh          level2a();
+
+0033 0002    RETURN               }
+                                  void main()
+                                  {
+0034 E02F    CALL   002Fh          level1a();
+0035 E032    CALL   0032h          level1b();
+0036 0002    RETURN               }
+
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  3
+
+
+
+
+SYMBOL TABLE
+
+LABEL                            VALUE  LABEL                            VALUE  
+
+Scratch0                         0018 | Scratch1                         0019 
+__BCdirect                       0001 | __STARTUP                        0000 
+level1a                          002F | level1b                          0032 
+level2a                          002B | level2b                          002D 
+level3                           0029 | level4                           0028 
+main                             0034 | 
+
+
+COMPILER REGISTER ASSIGNMENT MAP ('X' = Used, '-' = Unused, '.' = Undeclared)
+
+
+
+
+
+ROM USAGE MAP 
+
+    0028 to 0036
+    Total ROM used 000F
+
+
+PROGRAM CALL MAP
+
+     |- 0034  main
+0034 | |- 002F  level1a
+002F | | |- 002B  level2a
+002B | | | |- 0029  level3
+0029 | | | | |- 0028  level4
+0030 | | |- 002D  level2b
+002D | | | |- 0029  level3
+0029 | | | | |- 0028  level4
+0035 | |- 0032  level1b
+0032 | | |- 002B  level2a
+002B | | | |- 0029  level3
+0029 | | | | |- 0028  level4
+
+
+
+Errors             :    3
+Warnings           :    0
+
+

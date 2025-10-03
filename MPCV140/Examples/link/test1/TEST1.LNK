@@ -1,0 +1,13 @@
+/*---- TEST1.LNK ----*/
+compiler = MPC.EXE
+
+#include <16c74.h>
+#include <math.h>
+
+COMMAND  = +dINHX8M
+ERROR    = TEST1
+HEX      = TEST1
+LISTING  = TEST1
+OPTION   = v
+OBJECT   = TEST1A, TEST1B
+LIBRARY  = ..\..\..\LIB\DELAY14

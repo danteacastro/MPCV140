@@ -1,0 +1,15 @@
+/* small example of a command file for the linker */
+
+/* Compiler name */
+compiler = MPC.EXE
+
+#include <16c71.h>
+
+COMMAND  = +dINHX8M
+ERROR    = AD
+HEX      = AD
+LISTING  = AD
+OPTION   = v
+OBJECT   = AD71
+LIBRARY  = ..\..\..\lib\AD14
+LIBRARY  = ..\..\..\lib\DELAY14

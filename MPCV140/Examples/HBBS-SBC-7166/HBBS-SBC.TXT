@@ -1,0 +1,64 @@
+HBBS-SBC unit -- design notes:
+
+This unit uses a rotary quadrature encoder to measure and report the angular
+position of the part being balanced to the host computer for subsequent display
+on the display screen of the host computer.
+
+The angle display function is only active at the end of a balance run, and
+become inactive again as soon as a new balance run is initiated -- or if the
+host program exits from the "balancing main loop".
+
+SPEED CALCULATIONS for the measurement functions.
+
+1.) The encoder counter will count properly so long as the encoder input
+    signals are stable for about 8 or 10 clock pulses of the clock signal
+    to the encoder counter.  The clock signal into the encoder counter is
+    about 20 MHz. -- so the encoder counter should count properly up to
+    about 0.5 microseconds per count.  This is much faster than the MCU will
+    process the counts.
+
+2.) If we assume that the encoder turns approximately 1:1 with the part (i.e.
+    one rotation of the encoder per rotation of the part), and also factor in
+    the fact that the encoder is a 4000 counts per turn encoder, then the
+    following numbers apply:
+    
+    At 6000 RPM (100 rotations per second) the counts occur at a 100 counts per
+    millisecond. This is (very roughly) the maximum speed that the MCU will
+    process the sync pulse encoder counts correctly -- and looks (again, very
+    roughly) to be the limiting factor for high speed operation -- at least
+    where every sync pulse will be captured accurately and transmitted to the
+    HBBS host PC. -- along with at least one position report per revolution.
+    
+    The actual maximum speed of operation will be less than the above figure.
+    The above figure is sort of an absolute maximum value.  Transmission of the
+    report (11 characters) takes about 11 milliseconds at 9600 B/S -- plus some
+    additional time is needed to read the encoder, possibly display the results, etc.
+    
+    Each rotation takes about 10 milliseconds at 6000 RPM so it is clear that the
+    system won't operate correctly at 6000 RPM.  The actual maximum speed of
+    operation will be somewhat less than 6000 RPM -- possibly in the range from
+    3000 to 5000 RPM.
+    
+    Note that the display update time will be a fairly signifcant portion of the
+    total time it takes to obtain a position report and display it on the screen
+    of the HBBS host PC (at times when the reports are being displayed).
+    
+3.) Each report message consists of 11 characters (ID char, 8 data chars, 2 end chars)
+    and can be transmitted in about the same number of milliseconds (at 9600 B/S).
+    The sync data messages can be processed very quickly -- since they don't need
+    to be displayed.
+    
+    The normal count messages need to be displayed -- the time to do this needs to
+    be determined before the maximum operating speed can be calculated.
+    
+4.) The baud rate used on the serial circuit between the HBBS-SBC and the HBBS host PC
+    will also have a large effect on the overall speed of operation. The 9600 B/Sec
+    normally used by the HBBS host PC can be increased substantially (if necessary) for
+    the HBBS-SBC circuit -- but even at 9600 B/Sec, the serial circuit timing should be
+    at least adequate for the expected use.
+
+NOTE: when the angle sensor is used near the end of a balance run to obtain the encoder
+counts per rotation (as is now done) it limits the maximum speed of operation to about
+4600 RPM (from actual tests).  Since this is now a problem, the baud rate for the angle
+sensor unit is now (October 16, 2009) being increased from 9600 B/S to 38400 B/S.
+    

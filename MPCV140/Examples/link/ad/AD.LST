@@ -1,0 +1,662 @@
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  1
+
+
+               
+                                  #pragma option v;
+
+
+                                  #ifndef __16C71_H
+                                  #define __16C71_H
+
+
+
+                                  #pragma has PIC14;
+
+
+                                  #pragma has PIC16C71;
+
+
+                                  #pragma vector __RESET @ 0x0000;
+                                  #pragma vector __INT   @ 0x0004;
+
+
+                                  #define MAXROM 0x400
+                                  #define MAXRAM 0x30
+                                  #pragma memory ROM [MAXROM - 0x05] @ 0x05;
+                                  #ifdef NOLONG
+                                  #pragma memory RAM [MAXRAM - 0x14] @ 0x14,0x94;
+                                  #else
+                                  #pragma memory RAM [MAXRAM - 0x1C] @ 0x1C,0x9C;
+                                  #endif
+
+                                  char temp_WREG     @  0x0C,0x8C;
+                                  char __WImage      @  0x0D,0x8D;
+                                  char temp_WImage   @  0x0E,0x8E;
+                                  char temp_STATUS   @  0x0F,0x8F;
+                                  char temp_FSR      @  0x10,0x90;
+                                  char __FSRImage    @  0x11,0x91;
+                                  char temp_FSRImage @  0x12,0x92;
+                                  char temp_PCLATH   @  0x13,0x93;
+
+                                  #ifndef NOLONG
+                                    long __longAC      @  0x14,0x94;
+                                    char __longAC_L    @  0x14,0x94;
+                                    char __longAC_H    @  0x15,0x95;
+                                    long __longIX      @  0x16,0x96;
+                                    char __longIX_L    @  0x16,0x96;
+                                    char __longIX_H    @  0x17,0x97;
+                                    char temp_longAC_L @  0x18,0x98;
+                                    char temp_longAC_H @  0x19,0x99;
+                                    char temp_longIX_L @  0x1A,0x9A;
+                                    char temp_longIX_H @  0x1B,0x9B;
+                                  #endif
+
+
+                                  registerw  WREG;
+
+
+                                  #pragma portrw INDF   @ 0x00,0x80;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  2
+
+
+                                  #pragma portrw TMR0   @ 0x01;
+                                  #pragma portrw PCL    @ 0x02,0x82;
+                                  #pragma portrw STATUS @ 0x03,0x83;
+                                  #pragma portrw FSR    @ 0x04,0x84;
+                                  #pragma portrw PORTA  @ 0x05;
+                                  #pragma portrw PORTB  @ 0x06;
+                                  #pragma portrw ADCON0 @ 0x08;
+                                  #pragma portrw ADRES  @ 0x09,0x89;
+                                  #pragma portrw PCLATH @ 0x0A,0x8A;
+                                  #pragma portrw INTCON @ 0x0B,0x8B;
+
+
+                                  #pragma portrw OPTION @ 0x81;
+                                  #pragma portrw TRISA  @ 0x85;
+                                  #pragma portrw TRISB  @ 0x86;
+                                  #pragma portrw ADCON1 @ 0x88;
+
+
+                                  #define C      0
+                                  #define DC     1
+                                  #define Z      2
+                                  #define PD_    3
+                                  #define TO_    4
+                                  #define RP0    5
+                                  #define RP1    6
+                                  #define IRP    7
+
+
+                                  #define AIN0   0
+                                  #define AIN1   1
+                                  #define AIN2   2
+                                  #define AIN3   3
+                                  #define VREF   3
+                                  #define T0CKI  4
+
+
+                                  #define INT    0
+
+
+                                  #define ADON   0
+                                  #define ADIF   1
+                                  #define GO     2
+                                  #define DONE_  2
+                                  #define CHS0   3
+                                  #define CHS1   4
+                                  #define ADCS0  6
+                                  #define ADCS1  7
+
+
+                                  #define RBIF   0
+                                  #define INTF   1
+                                  #define T0IF   2
+                                  #define RBIE   3
+                                  #define INTE   4
+                                  #define T0IE   5
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  3
+
+
+                                  #define PEIE   6
+                                  #define GIE    7
+
+
+                                  #define PS0    0
+                                  #define PS1    1
+                                  #define PS2    2
+                                  #define PSA    3
+                                  #define T0SE   4
+                                  #define RTE    4
+                                  #define T0CS   5
+                                  #define RTS    5
+                                  #define INTEDG 6
+                                  #define RBPU_  7
+
+
+                                  #define PCFG0  0
+                                  #define PCFG1  1
+
+
+
+                                  #define __RETFIE() #asm ( retfie)
+
+                                  #ifdef NOLONG
+                                    #asm
+                                      MACRO PUSH
+                                          MOVWF temp_WREG  ; Goes to 0x0C
+                                          SWAPF STATUS, W
+                                          MOVWF temp_STATUS
+                                          MOVF  __WImage,W
+                                          MOVWF temp_WImage
+                                          MOVF  FSR, W
+                                          MOVWF temp_FSR
+                                          MOVF  __FSRImage, W
+                                          MOVWF temp_FSRImage
+                                          MOVF  PCLATH, W
+                                          MOVWF temp_PCLATH   ; PCLATH
+                                      ENDM
+
+                                      MACRO POP
+                                          MOVF  temp_PCLATH, W
+                                          MOVWF PCLATH
+                                          MOVF  temp_FSRImage, W
+                                          MOVWF __FSRImage
+                                          MOVF  temp_WImage, W
+                                          MOVWF __WImage
+                                          MOVF  temp_FSR, W
+                                          MOVWF FSR
+                                          SWAPF temp_STATUS, W
+                                          MOVWF STATUS
+                                          SWAPF temp_WREG,F
+                                          SWAPF temp_WREG,W
+                                      ENDM
+                                    #endasm
+                                  #else
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  4
+
+
+                                    #asm
+                                      MACRO PUSH
+                                          MOVWF temp_WREG  ; Goes to 0x0C
+                                          SWAPF STATUS, W
+                                          MOVWF temp_STATUS
+                                          MOVF  __WImage,W
+                                          MOVWF temp_WImage
+                                          MOVF  FSR, W
+                                          MOVWF temp_FSR
+                                          MOVF  __FSRImage, W
+                                          MOVWF temp_FSRImage
+                                          MOVF  PCLATH, W
+                                          MOVWF temp_PCLATH   ; PCLATH
+                                          MOVF  __longAC_L, W
+                                          MOVWF temp_longAC_L
+                                          MOVF  __longAC_H, W
+                                          MOVWF temp_longAC_H
+                                          MOVF  __longIX_L, W
+                                          MOVWF temp_longIX_L
+                                          MOVF  __longIX_H, W
+                                          MOVWF temp_longIX_H
+                                      ENDM
+
+                                      MACRO POP
+                                          MOVF  temp_longIX_H, W
+                                          MOVWF __longIX_H
+                                          MOVF  temp_longIX_L, W
+                                          MOVWF __longIX_L
+                                          MOVF  temp_longAC_H, W
+                                          MOVWF __longAC_H
+                                          MOVF  temp_longAC_L, W
+                                          MOVWF __longAC_L
+                                          MOVF  temp_PCLATH, W
+                                          MOVWF PCLATH
+                                          MOVF  temp_FSRImage, W
+                                          MOVWF __FSRImage
+                                          MOVF  temp_WImage, W
+                                          MOVWF __WImage
+                                          MOVF  temp_FSR, W
+                                          MOVWF FSR
+                                          SWAPF temp_STATUS, W
+                                          MOVWF STATUS
+                                          SWAPF temp_WREG,F
+                                          SWAPF temp_WREG,W
+                                      ENDM
+                                    #endasm
+                                  #endif
+
+                                  #define SaveContext()     #asm " PUSH"
+                                  #define RestoreContext()  #asm " POP"
+                                  #endif
+                                  #pragma option +l;
+
+
+                                  #pragma option +l;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  5
+
+
+
+
+                                  void main()
+                                  {
+0005 30C1    MOVLW  C1h             INIT_A2D(ANA4_VDD, FRC);
+0006 1283    BCF    STATUS,RP0
+0007 0088    MOVWF  ADCON0
+0008 1683    BSF    STATUS,RP0
+0009 0188    CLRF   ADCON1
+
+
+000A 300F    MOVLW  0Fh             TRISA = 0x0F;
+000B 0085    MOVWF  TRISA
+                                    while(1)
+                                    {
+000C 3000    MOVLW  00h                Select_A2D_Ch(Ch0);
+000D 2017    CALL   0017h
+000E 3014    MOVLW  14h                Delay_10xUs_4MHz(20);
+000F 2025    CALL   0025h
+0010 1683    BSF    STATUS,RP0         TRISB = 0x00;
+0011 0186    CLRF   TRISB
+0012 201E    CALL   001Eh              PORTB = ConvertAD();
+0013 1283    BCF    STATUS,RP0
+0014 0086    MOVWF  PORTB
+0015 280C    GOTO   000Ch           }
+0016 0008    RETURN               }
+
+
+
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  6
+
+
+                                  #pragma option +l;
+
+
+
+
+
+
+                                  void Select_A2D_Ch(registerx channel)
+0000                              {
+0017 0084    MOVWF  FSR
+0018 30C7    MOVLW  C7h             ADCON0 &= 0b11000111;
+0019 1283    BCF    STATUS,RP0
+001A 0588    ANDWF  ADCON0
+001B 0804    MOVF   FSR,W           ADCON0 |= channel;
+001C 0488    IORWF  ADCON0
+001D 0008    RETURN               }
+
+
+
+                                  unsigned char ConvertAD(void)
+                                  {
+001E 1283    BCF    STATUS,RP0      START_CONVERSION;
+001F 1508    BSF    ADCON0,2
+0020 1283    BCF    STATUS,RP0      while(!DONE_CONVERSION);
+0021 1908    BTFSC  ADCON0,2
+0022 2820    GOTO   0020h
+0023 0809    MOVF   ADRES,W         return ADRES;
+0024 0008    RETURN 
+                                  }
+
+
+                                  #pragma endlibrary
+
+
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  7
+
+
+                                  #pragma option +l;
+
+
+
+
+
+
+
+
+                                  void Delay_Ms_20MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF STATUS, RP0     ;1
+                                     MOVWF __WImage      ;1
+
+                                  DLMS20M1
+                                     RADIX DEC  ;Use decimal values
+                                     MOVLW 249           ;1
+                                     MOVWF FSR           ;1
+
+                                  DLMS20M2               ;20 cycles
+                                  DLMS20M__  REPT  17
+                                     NOP
+                                  ENDM
+                                       DECFSZ FSR        ;1
+                                       goto  DLMS20M2    ;2
+
+                                     DECFSZ __WImage     ;1
+                                     goto DLMS20M1       ;2
+                                  #endasm
+                                  }
+
+
+                                  void Delay_Ms_16MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF STATUS, RP0     ;1
+                                     MOVWF __WImage      ;1
+
+                                  DLMS16M1
+                                     RADIX DEC  ;Use decimal values
+                                     MOVLW 249           ;1
+                                     MOVWF FSR           ;1
+
+                                  DLMS16M2               ;16 cycles
+                                  DLMS16M__  REPT  13    ;13
+                                       NOP
+                                  ENDM
+                                       DECFSZ FSR        ;1
+                                       goto  DLMS16M2    ;2
+
+                                     DECFSZ __WImage     ;1
+                                     goto DLMS16M1       ;2
+                                  #endasm
+                                  }
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  8
+
+
+
+
+                                  void Delay_Ms_8MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF STATUS, RP0     ;1
+                                     MOVWF __WImage      ;1
+
+                                  DLMS8M1
+                                     RADIX DEC  ;Use decimal values
+                                     MOVLW 249           ;1
+                                     MOVWF FSR           ;1
+
+                                  DLMS8M2                ;8 cycles
+                                  DLMS8M__   REPT  5     ;5
+                                     NOP
+                                  ENDM
+                                       DECFSZ FSR        ;1
+                                       goto  DLMS8M2     ;2
+
+                                     DECFSZ __WImage     ;1
+                                     goto DLMS8M1        ;2
+                                  #endasm
+                                  }
+
+
+                                  void Delay_Ms_4MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF STATUS, RP0     ;1
+                                     MOVWF __WImage      ;1
+
+                                  DLMS4M1
+                                     RADIX DEC  ;Use decimal values
+                                     MOVLW 249           ;1
+                                     MOVWF FSR           ;1
+
+                                  DLMS4M2                ;4 cycles
+                                       NOP              ;1
+                                       DECFSZ FSR        ;1
+                                       goto  DLMS4M2     ;2
+
+                                     DECFSZ __WImage     ;1
+                                     goto DLMS4M1        ;2
+                                  #endasm
+                                  }
+
+
+                                  void Delay_Ms_2MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF STATUS, RP0     ;1
+                                     MOVWF __WImage      ;1
+
+                                  DLMS2M1
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  9
+
+
+                                     RADIX DEC  ;Use decimal values
+                                     MOVLW 124           ;1
+                                     MOVWF FSR           ;1
+
+                                  DLMS2M2                    ;
+                                       NOP              ;1
+                                       DECFSZ FSR        ;1
+                                       goto  DLMS2M2     ;2
+
+                                     DECFSZ __WImage     ;1
+                                     goto DLMS2M1        ;2
+                                  #endasm
+                                  }
+
+
+                                  void Delay_Ms_1MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF STATUS, RP0     ;1
+                                     MOVWF __WImage      ;1
+
+                                  DLMS1M1
+                                     RADIX DEC  ;Use decimal values
+                                     MOVLW 61            ;1
+                                     MOVWF FSR           ;1
+
+                                  DLMS1M2                ;
+                                       NOP              ;1
+                                       DECFSZ FSR        ;1
+                                       goto  DLMS1M2     ;2
+
+                                     DECFSZ __WImage     ;1
+                                     goto DLMS1M1        ;2
+                                  #endasm
+                                  }
+
+
+
+
+
+
+
+                                  void Delay_Us_20MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF  STATUS, RP0
+                                     MOVWF __WImage
+                                  DLUS20M
+                                     NOP            ;1
+                                     NOP            ;1
+                                     DECFSZ __WImage ;1
+                                     goto   DLUS20M  ;2
+                                  #endasm
+                                  }
+
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 10
+
+
+
+                                  void Delay_Us_16MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF  STATUS, RP0
+                                     MOVWF __WImage
+                                  DLUS16M
+                                     NOP
+                                     DECFSZ __WImage
+                                     goto   DLUS16M
+                                  #endasm
+                                  }
+
+
+
+
+
+
+
+                                  void Delay_10xUs_8MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF  STATUS, RP0
+                                     MOVWF __WImage
+                                  DL10XMS8M           ;20 cycles
+                                  DL10XMS8M__  REPT 17 ;17
+                                     NOP
+                                  ENDM
+                                     DECFSZ __WImage  ;1
+                                     goto  DL10XMS8M  ;2
+                                  #endasm
+                                  }
+
+
+                                  void Delay_10xUs_4MHz(registerw delay)
+0000                              {
+                                  #asm
+0025 1283                  BCF  STATUS, RP0
+0026 008D                  MOVWF __WImage
+                        DL10XMS4M           ;10 cycles
+                        DL10XMS4M__  REPT 7  ;7
+                           NOP
+                        ENDM
+0027 0000  
+0028 00 00 
+0029 00 00 
+002A 00 00 
+002B 00 00 
+002C 00 00 
+002D 00 00 
+002E 8D 0B              DECFSZ __WImage  ;1
+002F 27 28              goto  DL10XMS4M  ;2
+                               #endasm
+0030 0008    RETURN               }
+
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 11
+
+
+
+                                  void Delay_10xUs_2MHz(registerw delay)
+                                  {
+                                  #asm
+                                     BCF  STATUS, RP0
+                                     MOVWF __WImage
+                                  DL10XMS2M           ;5 cycles
+                                     NOP
+                                     NOP
+                                     DECFSZ __WImage  ;1
+                                     goto  DL10XMS2M  ;2
+                                  #endasm
+                                  }
+
+
+                                  #pragma endlibrary
+
+0000 3000    MOVLW  00h
+0001 008A    MOVWF  PCLATH
+0002 2805    GOTO   0005h
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 12
+
+
+
+
+SYMBOL TABLE
+
+LABEL                            VALUE  LABEL                            VALUE  
+
+ADCON0                           0008 | ADCON1                           0088 
+ADCS0                            0006 | ADCS1                            0007 
+ADIF                             0001 | ADON                             0000 
+ADRES                            0009 | AIN0                             0000 
+AIN1                             0001 | AIN2                             0002 
+AIN3                             0003 | ANA0                             0003 
+ANA2_VDD                         0002 | ANA3_VREF                        0001 
+ANA4_VDD                         0000 | C                                0000 
+CHS0                             0003 | CHS1                             0004 
+Ch0                              0000 | Ch1                              0008 
+Ch2                              0010 | Ch3                              0018 
+ConvertAD                        001E | DC                               0001 
+DL10XMS4M                        0027 | DL10XMS4M__                      0027 
+DONE_                            0002 | Delay_10xUs_2MHz                 0005 
+Delay_10xUs_4MHz                 0025 | Delay_10xUs_8MHz                 0005 
+Delay_Ms_16MHz                   0005 | Delay_Ms_1MHz                    0005 
+Delay_Ms_20MHz                   0005 | Delay_Ms_2MHz                    0005 
+Delay_Ms_4MHz                    0005 | Delay_Ms_8MHz                    0005 
+Delay_Us_16MHz                   0005 | Delay_Us_20MHz                   0005 
+FOsc_2                           0000 | FOsc_32                          0080 
+FOsc_8                           0040 | FRC                              00C0 
+FSR                              0004 | GIE                              0007 
+GO                               0002 | INDF                             0000 
+INT                              0000 | INTCON                           000B 
+INTE                             0004 | INTEDG                           0006 
+INTF                             0001 | IRP                              0007 
+MAXRAM                           0030 | MAXROM                           0400 
+OPTION                           0081 | PCFG0                            0000 
+PCFG1                            0001 | PCL                              0002 
+PCLATH                           000A | PD_                              0003 
+PEIE                             0006 | PORTA                            0005 
+PORTB                            0006 | PS0                              0000 
+PS1                              0001 | PS2                              0002 
+PSA                              0003 | RBIE                             0003 
+RBIF                             0000 | RBPU_                            0007 
+RP0                              0005 | RP1                              0006 
+RTE                              0004 | RTS                              0005 
+STATUS                           0003 | Select_A2D_Ch                    0017 
+T0CKI                            0004 | T0CS                             0005 
+T0IE                             0005 | T0IF                             0002 
+T0SE                             0004 | TMR0                             0001 
+TO_                              0004 | TRISA                            0085 
+TRISB                            0086 | VREF                             0003 
+Z                                0002 | __BCdirect                       0001 
+__FSRImage                       0011 | __INT                            0004 
+__MAIN                           0005 | __RESET                          0000 
+__STARTUP                        0000 | __WImage                         000D 
+__longAC                         0014 | __longAC_H                       0015 
+__longAC_L                       0014 | __longIX                         0016 
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 13
+
+
+
+
+SYMBOL TABLE - Continued
+
+LABEL                            VALUE  LABEL                            VALUE  
+
+
+__longIX_H                       0017 | __longIX_L                       0016 
+main                             0005 | temp_FSR                         0010 
+temp_FSRImage                    0012 | temp_PCLATH                      0013 
+temp_STATUS                      000F | temp_WImage                      000E 
+temp_WREG                        000C | temp_longAC_H                    0019 
+temp_longAC_L                    0018 | temp_longIX_H                    001B 
+temp_longIX_L                    001A | 
+
+
+COMPILER REGISTER ASSIGNMENT MAP ('X' = Used, '-' = Unused, '.' = Undeclared)
+
+0000 : ................ ............---- ---------------- ................
+
+
+
+
+ROM USAGE MAP 
+
+    0000 to 0002    0005 to 0030
+    Total ROM used 002F
+
+
+Errors             :    0
+Warnings           :    0
+
+

@@ -1,0 +1,23 @@
+Byte Craft Limited Products
+
+Code Development Systems: C compiler with a built-in macro assembler, editor 
+and integrated development shell for DOS platform. Each compiler is targeted
+for a processor family and features tight, highly optimized, ROMable code,
+interrupt support, and symbolic output for emulators.
+
+    C6805  (6805 family)                 Z8C  (Zilog Z8 family)
+  * COP8C  (National COP8 family)        MPC  (Microchip PIC16/17Cxx)
+    C6808  (Motorola 6808 family)        C38  (Mitsubishi MELPS740)
+                                       * SXC  (Scenix SX)
+
+* Also available for Windows 95/98/NT.
+
+E6805 Symbolic Host Support: Source level debugging for Motorola EVM/EVS.
+
+Fuzz-C Preprocessor for Fuzzy Logic: Mix fuzzy logic and C in one program. 
+For any C compiler.
+
+     ------------------------ BYTE CRAFT LIMITED -------------------------
+           421 King Street North, Waterloo, Ontario, Canada.  N2J 4E4
+                    Tel. (519) 888-6911   Fax (519) 746-6751
+           Email: info@bytecraft.com    Web: http://www.bytecraft.com

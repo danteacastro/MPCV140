@@ -1,0 +1,2497 @@
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  1
+
+
+                                  /*  HBBS-SBC.C  ---- Program for the HBBS Single Board Computer to be
+                                      used with the HBBS balancer system -- to provide data for angle indication
+                                      for the part being balanced.
+
+                                      The MCU of this system is normally in an idle state -- waiting for a command
+                                      from the host computer.  When the command is received, it processes the command.
+
+                                      Normally, the command is to process the signals from the rotary quadrature encoder
+                                      that is coupled to the part being balanced, so that the encoder rotates (more or
+                                      less) in synchronism with the part being balanced.  The encoder is coupled to the
+                                      part using a belt drive and does not usually rotate in a 1:1 ratio with the part.
+                                      There is also some chance of "slippage" between the part and the encoder so some
+                                      precautions must be taken to prevent small amounts of slippage from causing large
+                                      errors.
+
+                                      The purpose of this unit is to provide the data for an angle indication (the angular
+                                      position of the part being balanced) on the CRT display of the host computer.
+
+                                      A pulse produced by the "Smart Eye" sensor on the balance system provides a "rotor
+                                      sync" signal which is the basis for the angular position measurements.  This sensor
+                                      is focused on a marking that is on the part being balanced.  When this marking passes
+                                      in front of the sensor, the sync pulse is produced.  The significant feature of this
+                                      sync pulse is either the rising or falling edge of the pulse.  The pulse occurs exactly
+                                      once per rotation of the part being balanced -- the edge of the pulse defining the
+                                      actual "zero degree" position of the part.
+
+                                      The sync pulse is used to collect the current count in the quadrature encoder counter.
+                                      The value collected corresponds to the encoder count associated with the end of one
+                                      rotation of the part -- which is also the count associated with the beginning of the
+                                      next rotation of the part.  The difference in the counts between two consecutive
+                                      sync pulses is the number of encoder counts per revolution (360 degrees).
+
+                                      This unit prepares a report and sends it to the host computer.  There are two type of reports
+                                      which may be sent.  These are the "data" report and the "sync" report. Each type of report
+                                      begins with its unique initial ("ID") character and is followed by the rest of the report.
+
+                                      The "data" report will consist of its initial character, then 8 hex characters which are
+                                      the "encoder count" -- which is the current value contained in the 32 bit quadrature encoder
+                                      counter, then two "end" characters (ASCCR and ASCLF).
+
+                                      The "sync" report will consist of its initial character, then 8 hex characters which are the
+                                      encoder count associated with the current rotor sync pulse, then the two "end" characters.
+
+                                      All reports will be transmitted only in response to a "enquiry" command which will be sent by
+                                      the host computer when it is ready to receive a new report.
+
+                                      When a sync pulse is detected, the unit will read the quadrature encoder count and save it until
+                                      the next "enquiry" command is received from the host computer.  If there is a sync encoder count
+                                      when the enquiry command is received, then the sync report will be sent. If there is no sync
+                                      encoder count when the enquiry command is received, then the "data" report will be sent.
+
+                                      This program was written by Roger P. Ries ---- February 3, 2009
+
+                                      Revision History :
+
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  2
+
+
+                                      February 9, 2009 --- (no version number change) --- I found that my mechanical test setup (which
+                                      consists of an encoder, pulley, framework, etc. supplied by BalanStar, plus a PITTMAN DC motor
+                                      and its pulley (supplied by Ries Labs, Inc.) came to a stop (when the DC power to the motor was
+                                      turned "off") that there was (very seldom) enough time for the system to obtain two "RSYNC" events
+                                      before the motion stopped. I decided that this might also be true for some of BalanStar's systems,
+                                      and that this would render the angle readout inoperative.  To prevent this, I modified the angle
+                                      readout sensor's firmware so that it would be obtaining and recording the needed RSYNC events
+                                      on a continuous basis during the balance run -- and so that up to two of the most recent RSYNC
+                                      events are stored in the sensor.  When the run ends, and the anglular position sensor is "connected"
+                                      to the HBBS host computer, it will already have the two most recent RSYNC positions available for
+                                      the HBBS host software.  If more RSYNC events occur before the rotation slows to a stop, these will
+                                      be sent to and used by the HBBS host software -- so these changes will not compromise performance
+                                      when a longer "coast down" period is available.
+
+                                      October 16, 2009 -- Version 1.01 -- Testing at BalanStar discovered a problem using the angle
+                                      sensor above about 4600 RPM.  This version changes the baud rate used by the angle sensor to
+                                      38400 Bits / Second.
+
+                                      Copyright 2009 --- Ries Labs, Inc. --- All rights reserved.
+                                   */
+
+                                  #pragma option v
+                                  #pragma option +l
+
+
+
+                                  #ifndef __16F876_H
+0002                              #define __16F876_H
+                                  /*
+                                   * MPC Code Development System
+                                   * Header file for Microchip PIC16F876
+                                   *      16F876.H
+                                   * These code may be adapted for any purpose when
+                                   * used with the MPC Code Development system.  No
+                                   * warranty is implied or given as to their usability
+                                   * for any purpose.
+                                   *
+                                   * (c) Copyright 1999 Byte Craft Limited
+                                   * 421 King St.N., Waterloo, ON, Canada, N2J 4E4
+                                   *
+                                   * Nadji Abd-El-Kerim Gali-Ngothe
+                                   *
+                                   * V1.00 NAG 02/99 Initial Version
+                                   * V1.01 AL  10/99 Modified context saving at 0x0004 and POP macros
+                                   *                 now using 'clrf STATUS' instead of bcf STATUS,RPx
+                                   * V1.02 AL  10/99 Fixed ADCON1 bit definitions
+                                   * V1.03 AL  11/99 Modified to support RAM aliasing
+                                   * V1.04 AL  12/99 Modified TXSTA and RCSTA bit field names
+                                   * V1.05 AL  01/00 Added support of ICD (In Circuit Debugger)
+                                   * V1.06 AL  01/00 fixed support for ICD, now reserving 0x70
+                                   * V1.07 AL  01/00 fixed support for ICD, fixed size of NOBANK
+                                   * V1.08 AL  01/00 added bit definitions for EECON1
+                                   * V1.09 AL  03/00 added port definnition for ADRESL
+                                   * V1.10 AL  03/00 Fixed '#pragma has' directive
+                                   */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  3
+
+
+
+                                  /* Processor core */
+                                  #pragma has PIC14;
+                                  #pragma has PIC16F876;
+
+                                  /* Reset and Interrupt vectors */
+                                  #ifndef __ICD__
+0000                              #pragma vector __RESET @ 0x0000;
+                                  #else /* __ICD__ */
+                                  #pragma vector __RESET @ 0x0001;
+                                  #endif /* __ICD__ */
+
+000B                              #pragma vector __INT   @ 0x000B;
+
+                                  /*Data Memory*/
+                                  #ifdef NOLONG  /* no 16 bit variables used */
+                                  /*      bank0 goes from 0x20 to 0x7F
+                                   *      3 bytes of unbanked ram and 5 bytes of banked ram
+                                   *      are reserved for the compiler */
+0003                              #define B0START (0x20+5)
+0004                              #define NOBANKSIZE (0x10-3)
+                                  #else   /* Normal case */
+                                  /*      bank0 goes from 0x20 to 0x7F
+                                   *      all 7 bytes of unbanked ram and 9 bytes of banked ram
+                                   *      are reserved for the compiler */
+                                  #define B0START 0x20+9
+                                  #define NOBANKSIZE (0x10-7)
+                                  #endif /* NOLONG */
+
+00A0                              #define B1START 0xA0
+0110                              #define B2START 0x110
+0190                              #define B3START 0x190
+004B                              #define B0SIZE 0x70-B0START
+0050                              #define B1SIZE 0xF0-B1START
+0060                              #define B2SIZE 0x170-B2START
+0060                              #define B3SIZE 0x1F0-B3START
+                                  #ifdef __ICD__
+                                  #define NOBANKSTART 0x71,0xF1,0x171,0x1F1
+                                  #pragma memory RAM register [NOBANKSIZE-1] @ NOBANKSTART;
+                                  #else /* __ICD__ */
+0005                              #define NOBANKSTART 0x70,0xF0,0x170,0x1F0
+0070 000D                         #pragma memory RAM register [NOBANKSIZE] @ NOBANKSTART;
+                                  #endif /* __ICD__ */
+
+0025 004B                         #pragma memory RAM bank0 [B0SIZE] @ B0START;
+00A0 0050                         #pragma memory RAM bank1 [B1SIZE] @ B1START;
+0110 0060                         #pragma memory RAM bank2 [B2SIZE] @ B2START;
+                                  #ifndef __ICD__
+0190 0060                         #pragma memory RAM bank3 [B3SIZE] @ B3START;
+                                  #else /* __ICD__ */
+                                  /* reserve 0x1EB,0x1EC,0x1ED,0x1EE,0x1EF for ICD */
+                                  #pragma memory RAM bank3 [B3SIZE-5] @ B3START;
+                                  #endif /* __ICD__ */
+
+                                  /*
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  4
+
+
+                                  BANK0 U=unbanked B=banked
+                                   0x20                     0x7F
+                                   |                        |
+                                   |                   0x70 |
+                                   |                   |    |
+                                   v                   v    v
+                                  |BBBBBBBBBBBBBBBBBBBBUUUUUU|
+                                  |<>--------------------<-->|
+                                   ^-- temp_WImage       ^-- temp_WREG
+                                       temp_STATUS           __WImage
+                                       temp_FSRImage         __FSRImage
+                                       temp_FSR              __longIX (2 bytes)
+                                       temp_PCLATH           __longAC (2 bytes)
+                                       temp_longIX (2 bytes)
+                                       temp_longAC (2 bytes)
+                                  */
+                                  #ifdef __ICD__
+                                  #define ROM_SIZE  0x2000-256 /* Total program memory space ( 8K words - 256 ) */
+                                  #define MAXROM    0x2000-256 /* Total program memory space ( 8K words - 256 ) */
+                                  #else /* __ICD__ */
+2000                              #define ROM_SIZE  0x2000     /* Total program memory space ( 8K words) */
+2000                              #define MAXROM    0x2000     /* Total program memory space ( 8K words) */
+                                  #endif /* __ICD__ */
+
+007F                              char temp_WREG     @ 0x7F,0xFF,0x17F,0x1FF;
+007E                              char __WImage      @ 0x7E,0xFE,0x17E,0x1FE;
+007D                              char __FSRImage    @ 0x7D,0xFD,0x17D,0x1FD;
+
+0020                              char temp_WImage   @ 0x20;
+0021                              char temp_STATUS   @ 0x21;
+0022                              char temp_PCLATH   @ 0x22;
+0023                              char temp_FSR      @ 0x23;
+0024                              char temp_FSRImage @ 0x24;
+
+                                  #ifndef NOLONG
+                                    long __longAC      @  0x7B,0xFB,0x17B,0x1FB;
+                                    char __longAC_L    @  0x7B,0xFB,0x17B,0x1FB;
+                                    char __longAC_H    @  0x7C,0xFC,0x17C,0x1FC;
+                                    long __longIX      @  0x79,0xF9,0x179,0x1F9;
+                                    char __longIX_L    @  0x79,0xF9,0x179,0x1F9;
+                                    char __longIX_H    @  0x7A,0xFA,0x17A,0x1FA;
+
+                                    char temp_longAC_L @  0x25;
+                                    char temp_longAC_H @  0x26;
+                                    char temp_longIX_L @  0x27;
+                                    char temp_longIX_H @  0x28;
+                                  #endif
+
+                                  /* Working (W) register */
+0000                              registerw  WREG;
+
+                                  /* Special-purpose Registers */
+0000                              #pragma portrw INDF     @ 0x00,0x80,0x100,0x180;
+0001                              #pragma portrw TMR0     @ 0x01,0x101;
+0002                              #pragma portrw PCL      @ 0x02,0x82,0x102,0x182;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  5
+
+
+0003                              #pragma portrw STATUS   @ 0x03,0x83,0x103,0x183;
+0004                              #pragma portrw FSR      @ 0x04,0x84,0x104,0x184;
+0005                              #pragma portrw PORTA    @ 0x05;
+0006                              #pragma portrw PORTB    @ 0x06,0x106;
+0007                              #pragma portrw PORTC    @ 0x07;
+0008                              #pragma portrw PORTD    @ 0x08;
+0009                              #pragma portrw PORTE    @ 0x09;
+000A                              #pragma portrw PCLATH   @ 0x0A,0x8A,0x10A,0x18A;
+000B                              #pragma portrw INTCON   @ 0x0B,0x8B,0x10B,0x18B;
+000C                              #pragma portrw PIR1     @ 0x0C;
+000D                              #pragma portrw PIR2     @ 0x0D;
+000E                              #pragma portrw TMR1L    @ 0x0E;
+000F                              #pragma portrw TMR1H    @ 0x0F;
+0010                              #pragma portrw T1CON    @ 0x10;
+0011                              #pragma portrw TMR2     @ 0x11;
+0012                              #pragma portrw T2CON    @ 0x12;
+0013                              #pragma portrw SSPBUF   @ 0x13;
+0014                              #pragma portrw SSPCON   @ 0x14;
+0015                              #pragma portrw CCPR1L   @ 0x15;
+0016                              #pragma portrw CCPR1H   @ 0x16;
+0017                              #pragma portrw CCP1CON  @ 0x17;
+0018                              #pragma portrw RCSTA @ 0x18; /* receive status and control register */
+0000                              #define RX9D 0 /* 9th bit of received data (can be parity bit) */
+0001                              #define OERR 1 /* overrun error bit */
+0002                              #define FERR 2 /* framing error bit */
+0004                              #define CREN 4 /* continuous receive enable bit */
+0005                              #define SREN 5 /* single receive enable bit */
+0006                              #define RX9  6 /* 9-bit receive enable bit */
+0007                              #define SPEN 7 /* serial port enable bit */
+0019                              #pragma portrw TXREG    @ 0x19;
+001A                              #pragma portrw RCREG    @ 0x1A;
+001B                              #pragma portrw CCPR2L   @ 0x1B;
+001C                              #pragma portrw CCPR2H   @ 0x1C;
+001D                              #pragma portrw CCP2CON  @ 0x1D;
+001E                              #pragma portrw ADRESH   @ 0x1E;
+001F                              #pragma portrw ADCON0   @ 0x1F;
+
+0081                              #pragma portrw OPTION   @ 0x81,0x181;
+0085                              #pragma portrw TRISA    @ 0x85;
+0086                              #pragma portrw TRISB    @ 0x86,0x186;
+0087                              #pragma portrw TRISC    @ 0x87;
+008C                              #pragma portrw PIE1     @ 0x8C;
+008D                              #pragma portrw PIE2     @ 0x8D;
+008E                              #pragma portrw PCON     @ 0x8E;
+0091                              #pragma portrw SSPCON2  @ 0x91;
+0092                              #pragma portrw PR2      @ 0x92;
+0093                              #pragma portrw SSPADD   @ 0x93;
+0094                              #pragma portrw SSPSTAT  @ 0x94;
+0098                              #pragma portrw TXSTA @ 0x98; /* transmit status and control register */
+0000                              #define TX9D 0 /* 9th bit of transmit data (can be parity) */
+0001                              #define TRMT 1 /* transmit shift register status bit */
+0002                              #define BRGH 2 /* high baud rate select bit */
+0004                              #define SYNC 4 /* USART mode select bit */
+0005                              #define TXEN 5 /* transmit enable bit */
+0006                              #define TX9  6 /* 9-bit transmit enable */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  6
+
+
+0007                              #define CSRC 7 /* clock source select bit */
+0099                              #pragma portrw SPBRG    @ 0x99;
+009E                              #pragma portrw ADRESL   @ 0x9E;
+009F                              #pragma portrw ADCON1   @ 0x9F;
+
+                                  /* STATUS register bits */
+0000                              #define C       0
+0001                              #define DC      1
+0002                              #define Z       2
+0003                              #define NOT_PD  3
+0003                              #define PD_     3
+0004                              #define NOT_TO  4
+0004                              #define TO_     4
+0005                              #define RP0     5
+0006                              #define RP1     6
+0007                              #define IRP     7
+
+                                  /* Special-purpose registers, Bank2 */
+010C                              #pragma portrw EEDATA   @ 0x10C;
+010D                              #pragma portrw EEADR    @ 0x10D;
+010E                              #pragma portrw EEDATH   @ 0x10E;
+010F                              #pragma portrw EEADRH   @ 0x10F;
+
+                                  /* Special-purpose registers, Bank3 */
+018C                              #pragma portrw EECON1   @ 0x18C;
+0000                              #define EERD    0
+0001                              #define EEWR    1
+0002                              #define EEWREN  2
+0003                              #define EEWRERR 3
+0007                              #define EEPGD   7
+018D                              #pragma portrw EECON2   @ 0x18D;
+
+                                  /* PORTA register bits (only special pins) */
+0000                              #define AN0     0
+0001                              #define AN1     1
+0002                              #define AN2     2
+0003                              #define AN3     3
+0004                              #define T0CKI   4
+0005                              #define AN4     5
+0005                              #define SS_     5
+
+                                  /* PORTB register bits (only special pins) */
+0000                              #define INT     0
+
+                                  /* PORTC register bits (only special pins) */
+0000                              #define T1CKI   0
+0000                              #define T1OSI   0
+0001                              #define T1OSO   1
+0001                              #define CCP2    1
+0002                              #define CCP1    2
+0003                              #define SCK     3
+0003                              #define SCL     3
+0004                              #define SDI     4
+0004                              #define SDA     4
+0005                              #define SDO     5
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  7
+
+
+0006                              #define TX      6
+0006                              #define CK      6
+0007                              #define RX      7
+0007                              #define DT      7
+
+                                  /* INTCON register bits */
+0000                              #define RBIF    0
+0001                              #define INTF    1
+0002                              #define T0IF    2
+0003                              #define RBIE    3
+0004                              #define INTE    4
+0005                              #define T0IE    5
+0006                              #define PEIE    6
+0007                              #define GIE     7
+
+                                  /* PIR1 register bits */
+0000                              #define TMR1IF  0
+0001                              #define TMR2IF  1
+0002                              #define CCP1IF  2
+0003                              #define SSPIF   3
+0004                              #define TXIF    4
+0005                              #define RCIF    5
+0006                              #define ADIF    6
+0007                              #define PSPIF   7
+
+                                  /* PIR2 register bits */
+0000                              #define CCP2IF  0
+0003                              #define BCLIF   3
+0004                              #define EEIF    4
+
+                                  /* T1CON register bits */
+0000                              #define TMR1ON  0
+0001                              #define TMR1CS  1
+0002                              #define T1SYNC_ 2
+0003                              #define T1OSCEN 3
+0004                              #define T1CKPS0 4
+0005                              #define T1CKPS1 5
+
+                                  /* T2CON register bits */
+0000                              #define T2CKPS0 0
+0001                              #define T2CKPS1 1
+0002                              #define TMR2ON  2
+0003                              #define TOUTPS0 3
+0004                              #define TOUTPS1 4
+0005                              #define TOUTPS2 5
+0006                              #define TOUTPS3 6
+
+                                  /* SSPCON register bits */
+0000                              #define SSPM0   0
+0001                              #define SSPM1   1
+0002                              #define SSPM2   2
+0003                              #define SSPM3   3
+0004                              #define CKP     4
+0005                              #define SSPEN   5
+0006                              #define SSPOV   6
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  8
+
+
+0007                              #define WCOL    7
+
+                                  /* CCP1CON Bits */
+0000                              #define CCP1M0  0
+0001                              #define CCP1M1  1
+0002                              #define CCP1M   2
+0003                              #define CCP1M3  3
+0004                              #define CCP1Y   4
+0005                              #define CCP1X   5
+
+                                  /* CCP2CON register bits */
+0000                              #define CCP2M0  0
+0001                              #define CCP2M1  1
+0002                              #define CCP2M2  2
+0003                              #define CCP2M3  3
+0004                              #define CCP2Y   4
+0005                              #define CCP2X   5
+
+                                  /* ADCON0 register bits */
+0000                              #define ADON    0
+0002                              #define GO      2
+0002                              #define DONE_   2
+0003                              #define CHS0    3
+0004                              #define CHS1    4
+0005                              #define CHS2    5
+0006                              #define ADCS0   6
+0007                              #define ADCS1   7
+
+                                  /* OPTION register bits */
+0000                              #define PS0     0
+0001                              #define PS1     1
+0002                              #define PS2     2
+0003                              #define PSA     3
+0004                              #define T0SE    4
+0004                              #define RTE     4
+0005                              #define T0CS    5
+0005                              #define RTS     5
+0006                              #define INTEDG  6
+0007                              #define RBPU_   7
+
+                                  /* PIE1 register bits */
+0000                              #define TMR1IE  0
+0001                              #define TMR2IE  1
+0002                              #define CCP1IE  2
+0003                              #define SSPIE   3
+0004                              #define TXIE    4
+0005                              #define RCIE    5
+0006                              #define ADIE    6
+0007                              #define PSPIE   7
+
+                                  /* PIE2 Bits */
+0000                              #define CCP2IE  0
+0003                              #define BCLIE   3
+0004                              #define EEIE    4
+
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE  9
+
+
+                                  /* PCON register bits */
+0000                              #define BOR_    0
+0001                              #define POR_    1
+
+                                  /* SSPSTAT register bits */
+0000                              #define BF      0
+0001                              #define UA      1
+0002                              #define RW_     2
+0002                              #define R       2
+0002                              #define W_      2
+0003                              #define S       3
+0004                              #define P       4
+0005                              #define DA_     5
+0005                              #define D       5
+0005                              #define A_      5
+0006                              #define CKE     6
+0007                              #define SMP     7
+
+                                  /* ADCON1 Bits */
+0000                              #define PCFG0   0
+0001                              #define PCFG1   1
+0002                              #define PCFG2   2
+0003                              #define PCFG3   3
+0007                              #define ADFM    7
+
+                                  /* RETFIE macro */
+0006                              #define __RETFIE() #asm ( retfie)
+
+                                  /* Save context when handling interrupts */
+                                  #asm
+                             org  4
+0004 00FF                    movwf  temp_WREG     ;goes to 0x7F             0004h
+0005 0E03                    swapf  STATUS,W      ;                         0005h
+0006 0183                    clrf   STATUS        ;                         0006h
+0007 00A1                    movwf  temp_STATUS   ;Save STATUS              0007h
+0008 080A                    movf   PCLATH, W     ;                         0008h
+0009 00A2                    movwf  temp_PCLATH   ;Save PCLATH              0009h
+000A 018A                    clrf   PCLATH        ;Clear PCLATH             000Ah
+                                  #endasm
+
+000E 1FF2                         #pragma memory ROM [MAXROM - 0x000E]  @ 0x000E;
+
+                                  #ifdef NOLONG
+                                  #asm
+                             MACRO PUSH
+                                movf   __WImage,W    ;
+                                movwf  temp_WImage   ;Save __WImage
+                                movf   FSR,W         ;
+                                movwf  temp_FSR      ;Save FSR
+                                movf   __FSRImage,W  ;
+                                movwf  temp_FSRImage ;Save __FSRImage
+                             ENDM
+                                  #endasm
+                                  #else
+                                  #asm
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 10
+
+
+                                       MACRO PUSH
+                                          movf   __WImage,W    ;
+                                          movwf  temp_WImage   ;Save __WImage
+                                          movf   FSR,W         ;
+                                          movwf  temp_FSR      ;Save FSR
+                                          movf   __FSRImage,W  ;
+                                          movwf  temp_FSRImage ;Save __FSRImage
+                                          movf  __longAC_L, W  ;
+                                          movwf temp_longAC_L  ;
+                                          movf  __longAC_H, W  ;
+                                          movwf temp_longAC_H  ;
+                                          movf  __longIX_L, W  ;
+                                          movwf temp_longIX_L  ;
+                                          movf  __longIX_H, W  ;
+                                          movwf temp_longIX_H  ;
+                                       ENDM
+                                  #endasm
+                                  #endif
+
+
+                                  #ifdef NOLONG
+                                    #asm
+                            MACRO POP
+                                CLRF  STATUS
+                                MOVF  temp_FSRImage, W
+                                MOVWF __FSRImage
+                                MOVF  temp_PCLATH, W
+                                MOVWF PCLATH
+                                MOVF  temp_WImage, W
+                                MOVWF __WImage
+                                MOVF  temp_FSR, W
+                                MOVWF FSR
+                                SWAPF temp_STATUS, W
+                                MOVWF STATUS        ;RP0 restored
+                                SWAPF temp_WREG,F
+                                SWAPF temp_WREG,W  ;W restored
+                            ENDM
+                                    #endasm
+                                  #else
+                                    #asm
+                                      MACRO POP
+                                          CLRF  STATUS
+                                          MOVF  temp_longIX_H, W
+                                          MOVWF __longIX_H
+                                          MOVF  temp_longIX_L, W
+                                          MOVWF __longIX_L
+                                          MOVF  temp_longAC_H, W
+                                          MOVWF __longAC_H
+                                          MOVF  temp_longAC_L, W
+                                          MOVWF __longAC_L
+                                          MOVF  temp_FSRImage, W
+                                          MOVWF __FSRImage
+                                          MOVF  temp_WImage, W
+                                          MOVWF __WImage
+                                          MOVF  temp_PCLATH, W
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 11
+
+
+                                          MOVWF PCLATH
+                                          MOVF  temp_FSR, W
+                                          MOVWF FSR
+                                          SWAPF temp_STATUS, W
+                                          MOVWF STATUS       ;RP0 restored
+                                          SWAPF temp_WREG,F
+                                          SWAPF temp_WREG,W  ;W restored
+                                      ENDM
+                                    #endasm
+                                  #endif
+
+0007                              #define SaveContext()     #asm " PUSH"
+0008                              #define RestoreContext()  #asm " POP"
+
+                                  #ifdef __ICD__
+                                  #pragma __CONFIG @ 0x0000 = 0; /* put a NOP at 0x0000 */
+                                  #endif /* __ICD__ */
+
+                                  #endif
+
+
+                                  enum BOOL
+                                  {
+                                      FALSE,
+                                      TRUE
+                                  };
+
+                                  /* commands which can be received from the HBBS host computer */
+0031                              #define ENQUIRY       '1'  /* HBBS host command -- request for a rotor position report */
+0032                              #define SEND_SIGNON   '2'  /* send the signon message */
+                                  /* note that neither of the re-start commands will reset the quadrature counter */
+0030                              #define COLD_START    '0'  /* HBBS host command -- perform a cold re-start using the COPS system */
+0033                              #define WARM_START    '3'  /* HBBS host command -- perform a warm re-start */
+0034                              #define REPORT_RESET  '4'  /* HBBS host command -- report if a reset has occurred */
+0038                              #define IDENTIFY_VER  '8'  /* HBBS host command -- identify the firmware version */
+0039                              #define IDENTIFY_DEV  '9'  /* HBBS host command -- identify device command - respond with "my identity" */
+0031                              #define MY_IDENTITY   '1'  /* identity character for the HBBS angle sensor */
+0031                              #define MY_VERSION    '1'  /* short indentification for the firmware version */
+
+                                  /* CONFIGURATION SETTINGS */
+                                  /* define which controls whether the HIGH or LOW range of baud rates is used */
+0000                              #define BR_HIGH        0  /* set to 1 for "high" baud async baud rates, 0 for "low" baud rates */
+                                  /* define which controls whether or not the watchdog timer hardware will be used */
+0001                              #define USE_WDT     TRUE  /* set to TRUE to used the hardware watchdog timer circuit, FALSE to not use it */
+                                  /* defines for the MCU configuration */
+                                  /* set the configuration bits (are in EPROM, above the normal 8K words) at 0x2007 */
+                                  /* defines that are not in the ByteCraft header file */
+                                  /* FOSC1   FOSC0
+                                  ]  1       1       RC Oscillator
+                                     1       0       HS (high speed) crystal oscillator (also compatible with external osc)
+                                     0       1       XT crystal or ceramic resonator (lower speed - up to ~ 4 MHz)
+                                     0       0       LP low power (up to ~ 200 KHz ) crystal or ceramic resonator */
+0001                              #define FOSC0            1  /* oscillator type config bits */
+0002                              #define FOSC1            2
+0004                              #define WDTE             4  /* watchdog timer enable bit */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 12
+
+
+0008                              #define PWRTEL           8  /* power up timer enable bit (active low) */
+                                  /* both sets of code protection bits must be set to the same
+                                     values before the code protection scheme is enabled.
+                                     CP1  CP0
+                                     1    1    program memory code protection is turned "off"
+                                     1    0    0x800 to 0xFFF is code protected
+                                     0    1    0x400 to 0xFFF is code protected
+                                     0    0    0x000 to 0xFFF (entire code memory) is code protected  */
+0010                              #define CP00            16  /* code protection bits (1st copy) */
+0020                              #define CP01            32
+0040                              #define BODEN           64  /* brown out reset enable */
+0080                              #define LVP            128  /* Low Voltage In Circuit Programming Enable Bit */
+0100                              #define CPD            256  /* Data EE Memory Code Protection Disable bit (1 disables EEPROM code protection) */
+0200                              #define WRT0           512  /* un-protected program (Flash) memory write enable (flash writable under EECON control) */
+0400                              #define UNIMP         1024  /* not implemented (reads 1) in PIC16F87X devices (the X means 3, 4, 6, or 7) */
+0400                              #define WRT1          1024  /* implemented in PIC16F87XA devices (the X means 3, 4, 6, or 7) -- i.e. "A" devices */
+0800                              #define DEBUG         2048  /* Debug feature disable (1 disables In circuit debugger) and allows RB6 and RB7 to be I/O */
+1000                              #define CP10          4096  /* code protection bits (must be set or reset same as CP00) */
+2000                              #define CP11          8192  /* code protection bits (must be set or reset same as CP01) */
+3030                              #define CP_OFF      0x3030  /* all code protection is disabled */
+0000                              #define CP_ON       0x0000  /* code protection is enabled for entire FLASH EPROM */
+0100                              #define DP_OFF         CPD  /* data memory protection is turned OFF */
+0000                              #define DP_ON            0  /* data memory protection is turned ON */
+                                  /* CP_OFF ===> code protection bits OFF (ones) (code protection disabled) */
+                                  /* watchdog timer is enabled or disabled as set above */
+                                  /* FOSC1,FOSC0 = 10 to select the high speed crystal oscillator option */
+                                  /* PWRTEL = 0 to enable the power up reset timer */
+                                  /* BODEN = 1 --- enable brown out detection reset */
+                                  /* LVP = 0 --- disables low voltage in-circuit serial programming */
+                                  /* WRT = 0 --- disables writing to the FLASH memory under EECON control */
+                                  /* CPD = 1 --- data EEPROM is protection is turned OFF */
+                                  /* DEBUG = 1 --- disables in circuit debugger and allows RB6 and RB7 to be used for I/O */
+                                  #if ( USE_WDT == TRUE )
+2007 0846                         #pragma __CONFIG @ 0x2007 = CP_ON | DP_ON | BODEN | DEBUG | WDTE | FOSC1;
+                                  #else
+                                  #pragma __CONFIG @ 0x2007 = CP_ON | DP_ON | BODEN | DEBUG | FOSC1;
+                                  #endif
+
+                                  struct b2    /* definition of two byte stucture variable */
+                                  {
+                                      int lo;
+                                      int hi;
+                                  };
+
+                                  union ul2b  /* definition of variable - both unsigned long and two bytes */
+                                  {
+                                      unsigned long ul; /* 16 bit unsigned long (word) accessibility */
+                                      struct b2 b;      /* two bytes accessibility  */
+                                  };
+
+                                  /* note: it is a good idea to define this structure in the order
+                                     llb, lmb, hmb since this is the storage order used by the
+                                     PIC MCUs -- so values stored using this structure will be in the
+                                     same order as long values stored by the MCU. This mainly avoids
+                                     confusion.  There is no 24 bit variable which could be combined
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 13
+
+
+                                     with this structure in a union that would mandate the given order. */
+                                  struct b3
+                                  {
+                                      unsigned int llb;
+                                      unsigned int lmb;
+                                      unsigned int hmb;
+                                  };
+
+                                  /* note: it is a good idea to define this structure in the order
+                                     llb, lmb, hmb, hhb since this is the storage order used by the
+                                     PIC MCUs -- so values stored using this structure will be in the
+                                     same order as long values stored by the MCU. This mainly avoids
+                                     confusion.  There is no 32 bit variable which could be combined
+                                     with this structure in a union that would mandate the given order. */
+                                  struct b4
+                                  {
+                                      unsigned int llb;
+                                      unsigned int lmb;
+                                      unsigned int hmb;
+                                      unsigned int hhb;
+                                  };
+
+                                  /* Some Common ASCII characters */
+000D                              #define ASCCR            13  /* ASCII carraige return */
+000A                              #define ASCLF            10  /* ASCII line feed */
+0020                              #define ASCBL            32  /* ASCII blank (space) character */
+
+                                  /* #define the baud rate & timing constants according to the crystal frequency */
+0003                              #define XOSCFREQ    3  /* set this define to match the oscillator crystal frequency (3 for 19.6608 MHz) */
+                                  /* note: bit #2 of TXSTA must be set if BR_HIGH is defined as 1 (true) and this is currently not done in this
+                                     firmware.  bit #2 must be cleared if BR_HIGH is defined as 0 (false) -- this is how the firmware
+                                     currently sets TXSTA -- but currently is not dependent on the define BR_HIGH.  This means that currently
+                                     all the baud rate values used must be "low" speed ones. */
+                                  /* defines for SPBRG if the crystal frequency is 9.8304 MHz:
+                                  X   HIGH  LOW
+                                  0   614400    153600
+                                  1   307200    76800
+                                  2   204800    51200
+                                  3   153600    38400
+                                  4   122880    30720
+                                  5   102400    25600
+                                  6   87771 21943
+                                  7   76800 19200
+                                  15  38400    9600
+                                  31  19200    4800
+                                  63  9600 2400
+                                  127 4800    1200
+                                  255 2400    600
+                                  */
+                                  #if XOSCFREQ == 0
+                                  #if BR_HIGH == 1
+                                  #define BR614400        0
+                                  #define BR307200        1
+                                  #define BR204800        2
+                                  #define BR153600        3
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 14
+
+
+                                  #define BR122880        4
+                                  #define BR102400        5
+                                  #else
+                                  /* note: the following defines require the LOW speed option setting
+                                     i.e. BRGH bit (bit #2, value = 4) in TXSTA is LOW */
+                                  #define BR153600        0    /* 153600 bps */
+                                  #define BR76800         1    /* 76800 bps */
+                                  #define BR51200         2    /* 51200 bps */
+                                  #define BR38400         3    /* 38400 bps */
+                                  #define BR19200         7    /* 19200 bps */
+                                  #define  BR9600        15    /* 9600 bps  */
+                                  #define  BR4800        31    /* 4800 bps  */
+                                  #define T2SECS         75    /* timer #1 overflow every 26.66667 milliseconds, so 75 overflows = 2.000 seconds */
+                                  #endif
+                                  #endif
+
+                                  #if XOSCFREQ == 1
+                                  /* defines for SPBRG if the crystal frequency is 12.288 MHz */
+                                  /* note: the following defines require the HIGH speed option setting
+                                     i.e. BRGH bit (bit #2, value = 4) in TXSTA is HIGH */
+                                  #if BR_HIGH == 1
+                                  #define BR768000        0    /* 768000 bps */
+                                  #define BR384000        1    /* 384000 bps */
+                                  #define BR256000        2
+                                  #define BR192000        3
+                                  #define BR153600        4
+                                  #define BR128000        5
+                                  #define BR109714        6
+                                  /* note: the following defines require the LOW speed option setting
+                                     i.e. BRGH bit (bit #2, value = 4) in TXSTA is LOW */
+                                  #define BR192000        0    /* 192000 bps */
+                                  #define BR96000         1    /* 96000 bps */
+                                  #define BR64000         2    /* 64000 bps */
+                                  #define BR48000         3    /* 48000 bps */
+                                  #define BR38400         4    /* 38400 bps */
+                                  #define BR19200         9    /* 19200 bps */
+                                  #define  BR9600        19    /* 9600 bps  */
+                                  #define  BR4800        39    /* 4800 bps  */
+                                  #endif
+                                  #endif
+
+                                  #if XOSCFREQ == 2
+                                  /* defines for SPBRG if the crystal frequency is 14.7456 MHz
+                                  X   HIGH  LOW
+                                  0   921600    230400
+                                  1   460800    115200
+                                  2   307200    76800
+                                  3   230400    57600
+                                  4   184320    46080
+                                  5   153600    38400
+                                  6   131657    32914
+                                  7   115200    28800
+                                  8   102400    25600
+                                  9   92160 23040
+                                  10  83782    20945
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 15
+
+
+                                  11  76800    19200
+                                  23  38400    9600
+                                  47  19200    4800
+                                  95  9600 2400
+                                  191 4800    1200
+                                  */
+                                  /* note: these following defines require the HIGH speed option settting
+                                     i.e. BRGH bit (bit #2, value = 4) in TXSTA is HIGH */
+                                  #if BR_HIGH == 1
+                                  #define  BR921600        0    /* 921600 bps */
+                                  #define  BR460800        1    /* 460800 bps */
+                                  #else
+                                  /* note: the following defines require the LOW speed option setting
+                                     i.e. BRGH bit (bit #2, value = 4) in TXSTA is LOW */
+                                  #define  BR230400        0    /* 230400 bps */
+                                  #define  BR115200        1    /* 115200 bps */
+                                  #define  BR76800         2    /* 76800 bps */
+                                  #define  BR57600         3    /* 57600 bps */
+                                  #define  BR38400         5    /* 38400 bps */
+                                  #define  BR19200        11    /* 19200 bps */
+                                  #define  BR9600         23    /* 9600 bps  */
+                                  #define  BR4800         47    /* 4800 bps  */
+                                  #endif
+                                  #endif
+
+                                  #if XOSCFREQ == 3
+                                  /* defines for SPBRG if the crystal frequency is 19.6608 MHz:
+                                  X   HIGH  LOW
+                                  0   1228800   307200
+                                  1   614400    153600
+                                  2   409600    102400
+                                  3   307200    76800
+                                  4   245760    61440
+                                  5   204800    51200
+                                  6   175543    43886
+                                  7   153600    38400
+                                  8   136533    34133
+                                  9   122880    30720
+                                  10  111709   27927
+                                  11  102400   25600
+                                  12  94523    23631
+                                  13  87771    21943
+                                  14  81920    20480
+                                  15  76800    19200
+
+                                  31  38400    9600
+                                  63  19200    4800
+                                  127 9600    2400
+                                  255 4800    1200
+                                  */
+                                  /* note: the following defines require the HIGH speed option setting
+                                     i.e. BRGH bit (bit #2, value = 4) in TXSTA is HIGH */
+                                  #if BR_HIGH == 1
+                                  #define  BR1228800       0    /* 1,228,800 bps */
+                                  #define  BR614400        1    /* 614400 bps */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 16
+
+
+                                  #define  BR409600        2    /* 409600 bps */
+                                  #define  BR307200        3    /* 307200 bps */
+                                  #define  BR245760        4    /* 245760 bps */
+                                  #define  BR204800        5    /* 204800 bps */
+                                  #define  BR175543        6    /* 175543 bps */
+                                  #define  BR153600        7    /* 153600 bps */
+                                  #define  BR122880        9    /* 122880 bps */
+                                  #define  BR76800        15    /*  76800 bps */
+                                  #define  BR38400        31    /*  38400 bps */
+                                  #else
+                                  /* note: the following defines require the LOW speed option setting
+                                     i.e. BRGH bit (bit #2, value = 4) in TXSTA is LOW */
+0000                              #define  BR307200        0    /* 307200 bps */
+0001                              #define  BR153600        1    /* 153600 bps */
+0003                              #define  BR76800         3    /* 76800 bps */
+0007                              #define  BR38400         7    /* 38400 bps */
+000F                              #define  BR19200        15    /* 19200 bps */
+001F                              #define  BR9600         31    /* 9600 bps  */
+003F                              #define  BR4800         63    /* 4800 bps  */
+                                  #endif
+004B                              #define T1SEC          75    /* timer #1 overflows every 13.3333333 milliseconds, so 75 overflows = 1.000 seconds */
+0096                              #define T2SECS        150    /* timer #1 overflows every 13.3333333 milliseconds, so 150 overflows = 2.000 seconds */
+                                  #endif
+
+                                  /* the PIC16F876 PORT A has 6 bits */
+0000                              #define SPRA0           0  /* spare bit (output) */
+0001                              #define SPRA1           1  /* spare bit (output) */
+0002                              #define SPRA2           2  /* spare bit (output) */
+0003                              #define SPRA3           3  /* spare bit (output) */
+0004                              #define SPRA4           4  /* spare bit (output) */
+0005                              #define SPRA5           5  /* spare bit (output) */
+0000                              #define TRISA_VAL    0x00  /* all bits outputs */
+0000                              #define PORTA_IV     0x00  /* initial value is all outputs low */
+
+                                  /* defines for PORTB */
+0000                              #define RB0             0
+0001                              #define RB1             1
+0002                              #define RB2             2
+0003                              #define RB3             3
+0004                              #define RB4             4
+0005                              #define RB5             5
+0006                              #define RB6             6
+0007                              #define RB7             7
+0000                              #define TRISB_IV     0x00  /* all PORTB bit are (initially) outputs */
+0000                              #define PORTB_IV     0x00  /* all bits are set for low output */
+0000                              #define ALL_OUTPUT   0x00  /* all bits are outputs */
+00FF                              #define ALL_INPUT    0xFF  /* all bits are inputs */
+
+                                  /* defines for PORTC */
+                                  /* bits 4 and 5 are currently spares and programmed as outputs set to zero */
+
+0000                              #define WR            0  /* quadrature counter SEL1 address selector (output) */
+0001                              #define RD            1  /* quadrature counter SEL2 address selector (output) */
+                                                             /* CCP1 (smart eye sync pulse causes CCP1 interrupt) (input) */
+0003                              #define ND           3  /* quadrature counter output enable (active low) (output) */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 17
+
+
+0004                              #define CS           4  /* spare bit (output) */
+0005                              #define CD           5  /* spare bit (output) */
+0006                              #define TXD             6  /* ASYNC TRANSMIT DATA output -- set as an output */
+0007                              #define RXD             7  /* ASYNC RECEIVE DATA input -- set as an input */
+
+0084                              #define TRISC_VAL    0x84  /* bits 0, 1, 3, 4, 5, 6 are outputs, 2 and 7 are inputs */
+0048                              #define PORTC_IV     0x48  /* bits 0, 1, 2, 4, 5, 7 are zero, 3 and 6 are 1 */
+
+                                  /* watchdog timer information:
+
+                                     WDT time-out times:
+
+                                     PS2 PS1 PS0   time out interval
+                                       0   0   0   18 to 33 milliseconds
+                                       0   0   1   36 to 66 milliseconds
+                                       0   1   0   72 to 132 milliseconds
+                                       0   1   1   144 to 264 milliseconds
+                                       1   0   0   288 to 528 milliseconds
+                                       1   0   1   576 to 1056 milliseconds
+                                       1   1   0   1.152 to 2.112 seconds
+                                       1   1   1   2.304 to 4.224 seconds
+                                  */
+
+0000                              #define ASCNUL 0x00  /* ASCII Null Character */
+0001                              #define ASCSOH 0x01  /* ASCII Start of Header */
+0002                              #define ASCSTX 0x02  /* ASCII Start of Text */
+0003                              #define ASCETX 0x03  /* ASCII End of Text */
+0004                              #define ASCEOT 0x04  /* ASCII End of Transmission */
+0005                              #define ASCENQ 0x05  /* ASCII Enquiry */
+0006                              #define ASCACK 0x06  /* ASCII Acknowledge */
+0007                              #define ASCBEL 0x07  /* ASCII Bell */
+0008                              #define ASCBS  0x08  /* ASCII Back space */
+0009                              #define ASCHT  0x09  /* ASCII Horizontal tab */
+000A                              #define ASCLF  0x0a  /* ASCII Line Feed */
+000B                              #define ASCVT  0x0b  /* ASCII Vertical Tab */
+000C                              #define ASCFF  0x0c  /* ASCII Form Feed */
+000D                              #define ASCCR  0x0d  /* ASCII Carraige Return */
+000E                              #define ASCSO  0x0e  /* ASCII Shift Out */
+000F                              #define ASCSI  0x0f  /* ASCII Shift In */
+0010                              #define ASCDLE 0x10  /* ASCII Data Link Escape */
+0011                              #define ASCXON 0x11  /* ASCII X-ON  */
+0011                              #define ASCDC1 0x11  /* ASCII Device Control 1 */
+0012                              #define ASCDC2 0x12  /* ASCII Defice Control 2 */
+0013                              #define ASCXOF 0x13  /* ASCII X-Off */
+0013                              #define ASCDC3 0x13  /* ASCII Device Control 3 */
+0014                              #define ASCDC4 0x14  /* ASCII Device Control 4 */
+0015                              #define ASCNAK 0x15  /* ASCII Negative Acknowledge */
+0016                              #define ASCSYN 0x16  /* ASCII Synchronous Idle */
+0017                              #define ASCETB 0x17  /* ASCII End of Transmission Block */
+0018                              #define ASCCAN 0x18  /* ASCII Cancel */
+0019                              #define ASCEM  0x19  /* ASCII End Of Medium */
+001A                              #define ASCSUB 0x1a  /* ASCII Substitute */
+001B                              #define ASCESC 0x1b  /* ASCII Escape charater */
+001C                              #define ASCFS  0x1c  /* ASCII File Seperator */
+001D                              #define ASCGS  0x1d  /* ASCII Group Seperator */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 18
+
+
+001E                              #define ASCRS  0x1e  /* ASCII Record Seperator */
+0020                              #define ASCSP  0x20  /* ASCII Space */
+0020                              #define ASCBLK 0x20  /* ASCII Blank Character */
+007F                              #define ASCDEL 0x7f  /* ASCII Delete Character */
+
+                                  #define ASCROT 0xff  /* the ASCII character that is sent once every rotation during a run to indicate
+                                                          that the rotor is rotating, and to prevent communications time-out during the
+                                                          run. (this was an ASCII Null character in earlier versions of the firmware and
+00FF                                                      software. */
+
+0070 0002                         union ul2b CapCnt;         // timer #1 count for the most recent input capture event
+0072 0004                         struct b4 EncCnt;          // the most recent value read from the quadrature encoder
+0076 0004                         struct b4 NewSyncCount;    // the most recent "sync" quadrature encoder count
+0025 0004                         struct b4 SavedSyncCount1; // the most recent saved "sync" quadrature encoder count
+0029 0004                         struct b4 SavedSyncCount2; // the next most recent saved "sync" quadrature encoder count
+007A                              int CmdChar;               // Command Character -- received from the host computer
+
+                                  /* declare boolean variables */
+007B                              bits flags;                    /* flag (bits) register */
+0000                              #define REPORT_SVC        0   // becomes TRUE when the report is being transmitted
+0001                              #define HAS_SYNC_CNT      1   // becomes TRUE when a sync encoder count has been obtained, and
+                                                                // becomes FALSE when it has been saved to SyncCount1;
+0002                              #define HAS_SYNC_CNT1     2   // becomes TRUE when a sync encoder count #1 has been recorded and
+                                                                // becomes FALSE when the sync encoder count #1 has been transmitted.
+0003                              #define HAS_SYNC_CNT2     3   // becomes TRUE when a sync encoder count #2 has been recorded and
+                                                                // becomes FALSE when the sync encoder count #2 has been transmitted.
+0004                              #define TIMER1_OVERFLOW   4   // becomes TRUE when a timer1 overflow has occurred
+0005                              #define RESET_OCCURRED    5   // becomes TRUE when a reset has occurred, FALSE when reported
+
+002D 000C                         char ReportBufr[ 12 ];        // an initial character, 8 hex data characters, 2 end characters, and a null char */
+007C                              int ReportBufrIndex;          // index into the report -- used when creating the report and also when sending it */
+
+
+000E                              const char Signon0[] = "HBBS Angular Position Sensor ----- Version 1.02 ------- LRD = 22 OCT 2009\r\n";
+000E 0782    ADDWF  PCL
+000F 3448 3442 3442 3453 3420 
+0014 3441 346E 3467 3475 346C 
+0019 3461 3472 3420 3450 346F 
+001E 3473 3469 3474 3469 346F 
+0023 346E 3420 3453 3465 346E 
+0028 3473 346F 3472 3420 342D 
+002D 342D 342D 342D 342D 3420 
+0032 3456 3465 3472 3473 3469 
+0037 346F 346E 3420 3431 342E 
+003C 3430 3432 3420 342D 342D 
+0041 342D 342D 342D 342D 342D 
+0046 3420 344C 3452 3444 3420 
+004B 343D 3420 3432 3432 3420 
+0050 344F 3443 3454 3420 3432 
+0055 3430 3430 3439 340D 340A 
+005A 3400 
+005B                              const char Signon1[] = "Copyright 2009 ------------ Ries Labs, Inc. -------- All Rights Reserved.\r\n";
+005B 0782    ADDWF  PCL
+005C 3443 346F 3470 3479 3472 
+0061 3469 3467 3468 3474 3420 
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 19
+
+
+0066 3432 3430 3430 3439 3420 
+006B 342D 342D 342D 342D 342D 
+0070 342D 342D 342D 342D 342D 
+0075 342D 342D 3420 3452 3469 
+007A 3465 3473 3420 344C 3461 
+007F 3462 3473 342C 3420 3449 
+0084 346E 3463 342E 3420 342D 
+0089 342D 342D 342D 342D 342D 
+008E 342D 342D 3420 3441 346C 
+0093 346C 3420 3452 3469 3467 
+0098 3468 3474 3473 3420 3452 
+009D 3465 3473 3465 3472 3476 
+00A2 3465 3464 342E 340D 340A 
+00A7 3400 
+00A8                              const char HexTbl[] = "0123456789ABCDEF";
+00A8 0782    ADDWF  PCL
+00A9 3430 3431 3432 3433 3434 
+00AE 3435 3436 3437 3438 3439 
+00B3 3441 3442 3443 3444 3445 
+00B8 3446 3400 
+
+                                  /*  This interrupt is caused by input capture #1 -- which operates from Timer #1
+                                      The input capture value is read, but ignored (i.e. not used by the program).
+
+                                      This interrupt can also be caused by Timer #1 overflow.  Timer #1 overflow
+                                      should occur at a 75 Hz rate. This part of the interrupt is used as part of
+                                      a COPS (computer operating properly system -- or "watchdog timer") and also
+                                      provides an external indication that the microcontroller is operating, as
+                                      a square wave output signal (MCU activity signal) at pin #15 of the micro-
+                                      controller.
+
+                                      Input capture occurs when the Rotor Sync Pulse derived from the Smart Eye
+                                      optical sensor is received.  The input capture register value is not used
+                                      for anything by the current firmware.  The input capture interrupt is just
+                                      a convenient way to trigger on the sync pulse and have the ability to trigger
+                                      on a choice of positive or negative edge sensitive triggering (although it is
+                                      expected that only "rising" edge triggering will be used because the rising
+                                      edge of the rotor sync pulse is what is effective in the context of the HBBS
+                                      "main" circuit board.
+
+                                      During the phase where the operator is manually positioning the rotor to the
+                                      desired angular position, the "active" edge of the rotor sync pulse will be
+                                      positive going for one direction of rotation and negative going for the other
+                                      direction of rotation -- so it might become necessary (or at least desirable)
+                                      to be able to sense either edge polarity.  It is expected that the rotor sync
+                                      pulses can be safely ignored during this phase of operation (i.e. during the
+                                      manual positioning phase), so this capability is present in the design on a
+                                      "just in case it is needed" basis.  */
+
+
+
+                                  void MCR() {
+                                  // Performs Master RESET
+00BA 1283    BCF    STATUS,RP0    PORTC.CS  = 0;
+00BB 1303    BCF    STATUS,RP1
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 20
+
+
+00BC 1207    BCF    07,4
+00BD 1487    BSF    07,1          PORTC.RD  = 1;
+00BE 1687    BSF    07,5          PORTC.CD  = 1;
+
+
+00BF 1386    BCF    PORTB,7       PORTB.RB7 = 0;
+00C0 1306    BCF    PORTB,6       PORTB.RB6 = 0;
+00C1 1686    BSF    PORTB,5       PORTB.RB5 = 1;
+00C2 1206    BCF    PORTB,4       PORTB.RB4 = 0;
+00C3 1186    BCF    PORTB,3       PORTB.RB3 = 0;
+00C4 1106    BCF    PORTB,2       PORTB.RB2 = 0;
+00C5 1086    BCF    PORTB,1       PORTB.RB1 = 0;
+00C6 1006    BCF    PORTB,0       PORTB.RB0 = 0;
+
+
+00C7 1607    BSF    07,4          PORTC.CS  = 1;
+
+                                  //Performs SUB-RESET
+00C8 1207    BCF    07,4          PORTC.CS  = 0;
+00C9 1487    BSF    07,1          PORTC.RD  = 1;
+00CA 1687    BSF    07,5          PORTC.CD  = 1;
+
+
+00CB 1386    BCF    PORTB,7       PORTB.RB7 = 0;
+00CC 1306    BCF    PORTB,6       PORTB.RB6 = 0;
+00CD 1286    BCF    PORTB,5       PORTB.RB5 = 0;
+00CE 1206    BCF    PORTB,4       PORTB.RB4 = 0;
+00CF 1186    BCF    PORTB,3       PORTB.RB3 = 0;
+00D0 1506    BSF    PORTB,2       PORTB.RB2 = 1;
+00D1 1086    BCF    PORTB,1       PORTB.RB1 = 0;
+00D2 1006    BCF    PORTB,0       PORTB.RB0 = 0;
+
+
+00D3 1607    BSF    07,4          PORTC.CS  =1;
+
+00D4 0008    RETURN               }
+
+                                  void ICR ()
+                                  {
+                                  //Enables A/B, Sets up pin 3-4
+
+00D5 1283    BCF    STATUS,RP0    PORTC.CS  = 0;
+00D6 1303    BCF    STATUS,RP1
+00D7 1207    BCF    07,4
+00D8 1487    BSF    07,1          PORTC.RD  = 1;
+00D9 1687    BSF    07,5          PORTC.CD  = 1;
+
+
+00DA 1386    BCF    PORTB,7       PORTB.RB7 = 0;
+00DB 1706    BSF    PORTB,6       PORTB.RB6 = 1;
+00DC 1286    BCF    PORTB,5       PORTB.RB5 = 0;
+00DD 1606    BSF    PORTB,4       PORTB.RB4 = 1;
+00DE 1586    BSF    PORTB,3       PORTB.RB3 = 1;
+00DF 1106    BCF    PORTB,2       PORTB.RB2 = 0;
+00E0 1086    BCF    PORTB,1       PORTB.RB1 = 0;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 21
+
+
+00E1 1006    BCF    PORTB,0       PORTB.RB0 = 0;
+
+
+00E2 1607    BSF    07,4          PORTC.CS  = 1;
+
+
+00E3 0008    RETURN               }
+
+                                  void OCCR ()
+
+                                  {
+
+00E4 1283    BCF    STATUS,RP0    PORTC.CS  = 0;
+00E5 1303    BCF    STATUS,RP1
+00E6 1207    BCF    07,4
+00E7 1487    BSF    07,1          PORTC.RD  = 1;
+00E8 1687    BSF    07,5          PORTC.CD  = 1;
+
+
+00E9 1786    BSF    PORTB,7       PORTB.RB7 = 1;
+00EA 1306    BCF    PORTB,6       PORTB.RB6 = 0;
+00EB 1286    BCF    PORTB,5       PORTB.RB5 = 0;
+00EC 1606    BSF    PORTB,4       PORTB.RB4 = 1;
+00ED 1586    BSF    PORTB,3       PORTB.RB3 = 1;
+00EE 1506    BSF    PORTB,2       PORTB.RB2 = 1;
+00EF 1086    BCF    PORTB,1       PORTB.RB1 = 0;
+00F0 1006    BCF    PORTB,0       PORTB.RB0 = 0;
+
+
+00F1 1607    BSF    07,4          PORTC.CS  = 1;
+
+00F2 0008    RETURN               }
+
+                                  void QR()
+
+                                  {
+
+00F3 1283    BCF    STATUS,RP0    PORTC.CS  = 0;
+00F4 1303    BCF    STATUS,RP1
+00F5 1207    BCF    07,4
+00F6 1487    BSF    07,1          PORTC.RD  = 1;
+00F7 1687    BSF    07,5          PORTC.CD  = 1;
+
+
+00F8 1786    BSF    PORTB,7       PORTB.RB7 = 1;
+00F9 1706    BSF    PORTB,6       PORTB.RB6 = 1;
+00FA 1286    BCF    PORTB,5       PORTB.RB5 = 0;
+00FB 1206    BCF    PORTB,4       PORTB.RB4 = 0;
+00FC 1186    BCF    PORTB,3       PORTB.RB3 = 0;
+00FD 1106    BCF    PORTB,2       PORTB.RB2 = 0;
+00FE 1486    BSF    PORTB,1       PORTB.RB1 = 1;
+00FF 1406    BSF    PORTB,0       PORTB.RB0 = 1;
+
+
+0100 1607    BSF    07,4          PORTC.CS  = 1;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 22
+
+
+
+0101 0008    RETURN               }
+
+
+
+                                  void INT7166()
+                                  {
+
+0102 1683    BSF    STATUS,RP0    TRISB = ALL_OUTPUT;
+0103 0186    CLRF   TRISB
+0104 178B    BSF    INTCON,GIE    INTCON.GIE = TRUE ;
+
+0105 20BA    CALL   00BAh         MCR ();
+0106 018A    CLRF   PCLATH        ICR ();
+0107 20D5    CALL   00D5h
+0108 018A    CLRF   PCLATH        OCCR();
+0109 20E4    CALL   00E4h
+010A 018A    CLRF   PCLATH        QR();
+010B 20F3    CALL   00F3h
+
+010C 0008    RETURN               }
+
+
+
+000B 290D    GOTO   010Dh         void __INT()
+010D                              {
+0039                                  bits t;
+
+                                      SaveContext();
+010D 087E    MOVF   7E,W
+010E 00A0    MOVWF  20
+010F 0804    MOVF   FSR,W
+0110 00A3    MOVWF  23
+0111 087D    MOVF   7D,W
+0112 00A4    MOVWF  24
+0113 1283    BCF    STATUS,RP0        t = PIR1;  // read and save the contents of the PIR1 register
+0114 1303    BCF    STATUS,RP1
+0115 080C    MOVF   0C,W
+0116 00B9    MOVWF  39
+0117 1D39    BTFSS  39,2              if ( t.CCP1IF ) // input capture event occurred (possible "sync" pulse received)
+0118 2950    GOTO   0150h         
+0119                                  {
+0119 1207    BCF    07,4              PORTC.CS  = 0;
+011A 1487    BSF    07,1          PORTC.RD  = 1;
+011B 1687    BSF    07,5          PORTC.CD  = 1;
+
+
+011C 1386    BCF    PORTB,7       PORTB.RB7 = 0;
+011D 1306    BCF    PORTB,6       PORTB.RB6 = 0;
+011E 1286    BCF    PORTB,5       PORTB.RB5 = 0;
+011F 1206    BCF    PORTB,4       PORTB.RB4 = 0;
+0120 1186    BCF    PORTB,3       PORTB.RB3 = 0;
+0121 1106    BCF    PORTB,2       PORTB.RB2 = 0;
+0122 1086    BCF    PORTB,1       PORTB.RB1 = 0;
+0123 1406    BSF    PORTB,0       PORTB.RB0 = 1;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 23
+
+
+
+0124 30FF    MOVLW  FFh                  TRISB = ALL_INPUT; /* change the port B bits to be all input bits */
+0125 1683    BSF    STATUS,RP0
+0126 0086    MOVWF  TRISB
+0127 1283    BCF    STATUS,RP0           PORTC.CS = 0;
+0128 1207    BCF    07,4
+0129 1187    BCF    07,3                 PORTC.ND = 0;/* enable the output of the encoder -- this also "latches" the encoder count */
+
+012A 3001    MOVLW  01h                  NewSyncCount.hhb = PORTB.RB0;/* read MSB of the counter */
+012B 0506    ANDWF  PORTB,W
+012C 00F9    MOVWF  79
+                                      
+012D 3000    MOVLW  00h                  NewSyncCount.hmb = PORTB.RB1;/* read high middle byte of the counter */
+012E 1886    BTFSC  PORTB,1
+012F 3001    MOVLW  01h
+0130 00F8    MOVWF  78
+
+0131 3000    MOVLW  00h                  NewSyncCount.lmb = PORTB.RB2; /* read low middle byte of the counter */
+0132 1906    BTFSC  PORTB,2
+0133 3001    MOVLW  01h
+0134 00F7    MOVWF  77
+0135 3000    MOVLW  00h                  NewSyncCount.llb = PORTB.RB3; /* read LSB of the counter */
+0136 1986    BTFSC  PORTB,3
+0137 3001    MOVLW  01h
+0138 00F6    MOVWF  76
+0139 1607    BSF    07,4                 PORTC.CS = 1;
+
+
+
+
+
+                                   /* disable the output of the encoder -- and "un-latch" the encoder count */
+013A 1683    BSF    STATUS,RP0           TRISB = ALL_OUTPUT;
+013B 0186    CLRF   TRISB
+
+013C 1283    BCF    STATUS,RP0        PORTC.CS  = 0;
+013D 1207    BCF    07,4
+013E 1487    BSF    07,1          PORTC.RD  = 1;
+013F 1687    BSF    07,5          PORTC.CD  = 1;
+
+
+0140 1386    BCF    PORTB,7       PORTB.RB7 = 0;
+0141 1306    BCF    PORTB,6       PORTB.RB6 = 0;
+0142 1286    BCF    PORTB,5       PORTB.RB5 = 0;
+0143 1206    BCF    PORTB,4       PORTB.RB4 = 0;
+0144 1586    BSF    PORTB,3       PORTB.RB3 = 1;
+0145 1106    BCF    PORTB,2       PORTB.RB2 = 0;
+0146 1086    BCF    PORTB,1       PORTB.RB1 = 0;
+0147 1006    BCF    PORTB,0       PORTB.RB0 = 0;
+
+0148 1607    BSF    07,4              PORTC.CS  = 1;
+
+                                   /* change the port B bits to be all output bits again */
+0149 0186    CLRF   PORTB                PORTB = 0;          /* and all of the output bits are programmed low */
+014A 14FB    BSF    7B,1                 flags.HAS_SYNC_CNT = TRUE;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 24
+
+
+                                         /* read and discard the current capture count -- and clear the interrupt flag */
+014B 0815    MOVF   15,W                  CapCnt.lo = CCPR1L;
+014C 00F0    MOVWF  70
+014D 0816    MOVF   16,W                  CapCnt.hi = CCPR1H;
+014E 00F1    MOVWF  71
+014F 110C    BCF    0C,2                 PIR1.CCP1IF = FALSE;
+
+                                      }
+0150 1C39    BTFSS  39,0              if ( t.TMR1IF ) /* timer #1 overflow occurred */
+0151 2954    GOTO   0154h         
+0152                                  {
+0152 100C    BCF    0C,0                 PIR1.TMR1IF = FALSE; /* clear the timer #1 overflow interrupt flag */
+                                          /* toggle this pin (MCU pin 15) to show MCU timer overlow interrupt activity */
+                                         /* this pin will show a 37.5 Hz square wave during normal operation of the MCU */
+0153 167B    BSF    7B,4                 flags.TIMER1_OVERFLOW = TRUE;
+                                      }
+                                      RestoreContext();
+0154 0183    CLRF   STATUS
+0155 0824    MOVF   24,W
+0156 00FD    MOVWF  7D
+0157 0822    MOVF   22,W
+0158 008A    MOVWF  PCLATH
+0159 0820    MOVF   20,W
+015A 00FE    MOVWF  7E
+015B 0823    MOVF   23,W
+015C 0084    MOVWF  FSR
+015D 0E21    SWAPF  21,W
+015E 0083    MOVWF  STATUS
+015F 0EFF    SWAPF  7F
+0160 0E7F    SWAPF  7F,W
+0161 0009    RETFIE               }
+
+                                  /*  Serial Interface Routines */
+
+                                  /*  return TRUE if TXREG is empty (TXSTA.TRMT = TRUE) */
+                                  int TransmitStatusSci( void )
+                                  {
+0162 3000    MOVLW  00h               return( TXSTA.TRMT );
+0163 1683    BSF    STATUS,RP0
+0164 1303    BCF    STATUS,RP1
+0165 1898    BTFSC  18,1
+0166 3001    MOVLW  01h
+0167 0008    RETURN 
+                                  }
+
+                                  void TransmitCharSci( char c )
+003A                              {
+0168 1283    BCF    STATUS,RP0
+0169 1303    BCF    STATUS,RP1
+016A 00BA    MOVWF  3A
+016B 0099    MOVWF  19                TXREG = c;  /* just send the character */
+016C 0008    RETURN               }
+
+                                  void TransmitCharWaitSci( char c )
+003B                              {
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 25
+
+
+016D 1283    BCF    STATUS,RP0
+016E 1303    BCF    STATUS,RP1
+016F 00BB    MOVWF  3B
+0170 2162    CALL   0162h             while( !TransmitStatusSci() );  /* wait (if necessary) till TXREG is empty (TRMT = 1) */
+0171 3800    IORLW  00h
+0172 1D03    BTFSS  STATUS,Z
+0173 30FF    MOVLW  FFh
+0174 3E01    ADDLW  01h
+0175 118A    BCF    PCLATH,3
+0176 120A    BCF    PCLATH,4
+0177 3800    IORLW  00h
+0178 1903    BTFSC  STATUS,Z
+0179 297B    GOTO   017Bh
+017A 2970    GOTO   0170h
+017B 1283    BCF    STATUS,RP0        TXREG = c;  /* then send the character */
+017C 1303    BCF    STATUS,RP1
+017D 083B    MOVF   3B,W
+017E 0099    MOVWF  19
+017F 0008    RETURN               }
+
+                                  int ReceiveStatusSci( void ) /* report the status of the serial input port */
+                                  {
+0180 1283    BCF    STATUS,RP0        if ( RCSTA.OERR == TRUE )   /* serial receiver overrun error detected */
+0181 1303    BCF    STATUS,RP1    
+0182 1C98    BTFSS  18,1          
+0183 2987    GOTO   0187h         
+0184                                  {
+                                         /* ignore the overrun error -- but clear the overrun error -- because an overrun
+                                            error will cause the receiver to be inhibited from further reception */
+0184 1218    BCF    18,4                 RCSTA.CREN = 0;         /* turn the receive enable bit "off" */
+0185 1618    BSF    18,4                 RCSTA.CREN = 1;         /* turn the receive enable bit back "on" */
+0186 3400    RETLW  00h                  return FALSE;
+                                      }
+0187 3000    MOVLW  00h               return PIR1.RCIF;  /* return the value of the receive interrupt flag (receive ready status bit) */
+0188 1A8C    BTFSC  0C,5
+0189 3001    MOVLW  01h
+018A 0008    RETURN 
+                                  }
+
+                                  int ReceiveCharSci( void )   /* get a character from the serial input port */
+                                  {
+                                      /* read the received character (will clear the RXRDY status bit if RCREG becomes empty) */
+018B 1283    BCF    STATUS,RP0        return RCREG;                /* return the received character */
+018C 1303    BCF    STATUS,RP1
+018D 081A    MOVF   1A,W
+018E 0008    RETURN 
+                                  }
+
+                                  #if 0  /* not used by this version of the firmware */
+                                  int ReceiveCharWaitSci( void )   /* get a character from the serial input port */
+                                  {
+                                      while( ReceiveStatusSci() == FALSE ); /* wait until a character has been received */
+                                      /* read the received character (will clear the RXRDY status bit if RCREG becomes empty) */
+                                      return RCREG;                /* return the received character */
+                                  }
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 26
+
+
+                                  #endif
+
+                                  /*  routines to send the signon message */
+                                  void SendMsgSci( char far * ptr )      /* Print a (null terminated string) message from ROM */
+003C                              {
+018F 1283    BCF    STATUS,RP0
+0190 1303    BCF    STATUS,RP1
+0191 00BC    MOVWF  3C
+0192 0804    MOVF   FSR,W
+0193 00BD    MOVWF  3D
+0040                                  char pmc;
+                                      
+                                      while( 1 )
+                                      {
+0194 299F    GOTO   019Fh                 pmc = *ptr++;
+0195 307F    MOVLW  7Fh
+0196 1283    BCF    STATUS,RP0
+0197 1303    BCF    STATUS,RP1
+0198 053D    ANDWF  3D,W
+0199 008A    MOVWF  PCLATH
+019A 3001    MOVLW  01h
+019B 073C    ADDWF  3C,W
+019C 1803    BTFSC  STATUS,C
+019D 0A8A    INCF   PCLATH
+019E 0082    MOVWF  PCL
+019F 2195    CALL   0195h
+01A0 1283    BCF    STATUS,RP0
+01A1 1303    BCF    STATUS,RP1
+01A2 00C0    MOVWF  40
+01A3 0ABC    INCF   3C
+01A4 1903    BTFSC  STATUS,Z
+01A5 0ABD    INCF   3D
+01A6 08C0    MOVF   40                    if ( pmc == 0 ) return;
+01A7 1903    BTFSC  STATUS,Z
+01A8 0008    RETURN 
+01A9 0840    MOVF   40,W                 TransmitCharWaitSci( pmc );
+01AA 018A    CLRF   PCLATH
+01AB 216D    CALL   016Dh
+01AC 118A    BCF    PCLATH,3          }
+01AD 120A    BCF    PCLATH,4
+01AE 2994    GOTO   0194h
+01AF 0008    RETURN               }
+
+                                  /*  send the signon message to the host computer system. */
+                                  void SendSignonMsgSci( void )
+                                  {
+01B0 3080    MOVLW  80h               SendMsgSci( Signon0 );
+01B1 0084    MOVWF  FSR
+01B2 300E    MOVLW  0Eh
+01B3 218F    CALL   018Fh
+01B4 3080    MOVLW  80h               SendMsgSci( Signon1 );
+01B5 0084    MOVWF  FSR
+01B6 305B    MOVLW  5Bh
+01B7 018A    CLRF   PCLATH
+01B8 218F    CALL   018Fh
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 27
+
+
+01B9 0008    RETURN               }
+
+                                  /*  VarsInit() --- initialize the system variables */
+                                  /*  note: it currently looks to me like the startup code does not
+                                      initialize the variables to zero.  Be sure that all important
+                                      variables are initialized before using them -- do not assume
+                                      that they are initialized to zero on startup */
+                                  void VarsInit( void )
+                                  {
+01BA 01FB    CLRF   7B                flags = 0; /* set all flags to FALSE */
+01BB 16FB    BSF    7B,5              flags.RESET_OCCURRED = TRUE; /* except the "reset occurred" flag */
+
+
+01BC 0008    RETURN               }
+
+                                  /*  System Initialization Routine.  This routine is called FIRST at power up and/or
+                                      whenever a reset of any kind occurs (including  WARM_START and COLD_START commands, etc.)
+                                      This routine is also called if the Watchdog Timer times out or if a "brown
+                                      out" occurs.  */
+                                  void SysInit( void )
+                                  {
+                                      // first be sure everything is set to the RESET condition
+01BD 30FF    MOVLW  FFh               OPTION = 0xff; // this is "OPTION_REG" in the Microchip data sheets
+01BE 1683    BSF    STATUS,RP0
+01BF 0081    MOVWF  OPTION
+                                      // portb pullups are disabled, interrupt on rising edge of RB0/INT pin, timer 0 clock
+                                      // source is RA4/T0CKI pin, timer 0 triggers on falling edge of RA4/T0CKI, prescaler
+                                      // is assigned to the watchdog timer, prescaler divides by 128 (2.304 to 4.224 second
+                                      // watchdog time out time)
+01C0 018B    CLRF   INTCON            INTCON = 0x00;
+01C1 1683    BSF    STATUS,RP0        PIE1 = 0x00; // disable many periperal interrupts
+01C2 1303    BCF    STATUS,RP1
+01C3 018C    CLRF   0C
+01C4 1283    BCF    STATUS,RP0        PIR1 = 0x00; // clear pending peripheral interrupts
+01C5 018C    CLRF   0C
+01C6 1683    BSF    STATUS,RP0        PIE2 = 0x00; // disable other peripheral interrupts
+01C7 018D    CLRF   0D
+01C8 1283    BCF    STATUS,RP0        PIR2 = 0x00; // clear pending peripheral interrupts
+01C9 018D    CLRF   0D
+01CA 1683    BSF    STATUS,RP0        PCON = 0x00; // clear Power On Reset and Brown Out Reset bits
+01CB 018E    CLRF   0E
+01CC 1283    BCF    STATUS,RP0        PORTA = 0x00;
+01CD 0185    CLRF   PORTA
+01CE 1683    BSF    STATUS,RP0        TRISA = 0xff;
+01CF 0085    MOVWF  TRISA
+01D0 1283    BCF    STATUS,RP0        PORTB = 0x00;
+01D1 0186    CLRF   PORTB
+01D2 1683    BSF    STATUS,RP0        TRISB = 0xff;
+01D3 0086    MOVWF  TRISB
+01D4 1283    BCF    STATUS,RP0        PORTC = 0x00;
+01D5 0187    CLRF   07
+01D6 1683    BSF    STATUS,RP0        TRISC = 0xff;
+01D7 0087    MOVWF  07
+01D8 1703    BSF    STATUS,RP1        EECON1 = 0x00;
+01D9 018C    CLRF   0C
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 28
+
+
+01DA 1283    BCF    STATUS,RP0        T1CON = 0x00;
+01DB 1303    BCF    STATUS,RP1
+01DC 0190    CLRF   10
+01DD 0192    CLRF   12                T2CON = 0x00;
+01DE 0197    CLRF   17                CCP1CON = 0x00;
+01DF 019D    CLRF   1D                CCP2CON = 0x00;
+01E0 1683    BSF    STATUS,RP0        SSPSTAT = 0x00;
+01E1 0194    CLRF   14
+01E2 1283    BCF    STATUS,RP0        SSPCON = 0x00;
+01E3 0194    CLRF   14
+01E4 1683    BSF    STATUS,RP0        SSPCON2 = 0x00;
+01E5 0191    CLRF   11
+01E6 1283    BCF    STATUS,RP0        ADCON0 = 0x00;   // we are not using the ADC -- it is turned "OFF"
+01E7 019F    CLRF   1F
+01E8 1683    BSF    STATUS,RP0        ADCON1 = 0x00;
+01E9 019F    CLRF   1F
+                                  // set up the peripherals and ports according to this unit
+                                  #if ( BR_HIGH == TRUE )
+                                      TXSTA = 0x26; // transmit enabled, 8 bit mode, asynchronous mode, high speed setup
+                                  #else
+01EA 3022    MOVLW  22h               TXSTA = 0x22; // transmit enabled, 8 bit mode, asynchronous mode, low speed setup
+01EB 0098    MOVWF  18
+                                  #endif
+01EC 3090    MOVLW  90h               RCSTA = 0x90; // receiver is enabled, 8 bit mode, continuous receive enabled, address detection disabled, errors cleared
+01ED 1283    BCF    STATUS,RP0
+01EE 0098    MOVWF  18
+01EF 1683    BSF    STATUS,RP0        TRISA = TRISA_VAL;
+01F0 0185    CLRF   TRISA
+01F1 1283    BCF    STATUS,RP0        PORTA = PORTA_IV;
+01F2 0185    CLRF   PORTA
+01F3 1683    BSF    STATUS,RP0        TRISB = TRISB_IV;
+01F4 0186    CLRF   TRISB
+01F5 1283    BCF    STATUS,RP0        PORTB = PORTB_IV;
+01F6 0186    CLRF   PORTB
+01F7 3084    MOVLW  84h               TRISC = TRISC_VAL;
+01F8 1683    BSF    STATUS,RP0
+01F9 0087    MOVWF  07
+01FA 3048    MOVLW  48h               PORTC = PORTC_IV;
+01FB 1283    BCF    STATUS,RP0
+01FC 0087    MOVWF  07
+                                  //  SPBRG = BR9600;      // set the serial port baud rate
+01FD 3007    MOVLW  07h               SPBRG = BR38400;     // set the serial port baud rate
+01FE 1683    BSF    STATUS,RP0
+01FF 0099    MOVWF  19
+0200 1283    BCF    STATUS,RP0        RCSTA.SPEN = TRUE;   // enable async serial port operation
+0201 1798    BSF    18,7
+0202 1683    BSF    STATUS,RP0        TXSTA.TXEN = TRUE;   // set transmit enable
+0203 1698    BSF    18,5
+0204 1283    BCF    STATUS,RP0        RCSTA.CREN = TRUE;   // set receive enable
+0205 1618    BSF    18,4
+0206 1410    BSF    10,0              T1CON.TMR1ON = TRUE; // enable timer #1 (with above, timer runs at Fosc / 4)
+                                      // set up timer #1 with capture/compare unit #1 for an input capture function on every rising edge
+0207 3005    MOVLW  05h               CCP1CON = 0x05;      // CCP1 used in input capture mode, every rising edge
+0208 0097    MOVWF  17
+0209 21BA    CALL   01BAh             VarsInit();          /* initialize the system variables */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 29
+
+
+                                  #if 1  /* set to 0 when testing using MPC Simulator --- set to 1 for normal operation */
+020A 170B    BSF    INTCON,PEIE       INTCON.PEIE = TRUE; // peripheral interrupt enable
+020B 1683    BSF    STATUS,RP0        PIE1.CCP1IE = TRUE; // CCP1 interrupt enable
+020C 1303    BCF    STATUS,RP1
+020D 150C    BSF    0C,2
+020E 140C    BSF    0C,0              PIE1.TMR1IE = TRUE; // Timer #1 overflow interrupt enable
+020F 178B    BSF    INTCON,GIE        INTCON.GIE = TRUE;  // global interrupt enable
+                                  #endif
+0210 0008    RETURN               }
+
+                                  /* routines used to generate and transmit the reports that are sent from
+                                     this system to the HBBS host PC */
+
+                                  /* convert a numeric nybble value to the corresponding HEX character.
+                                     convert 0 to '0', 1 to '1', ... 10 to 'A', 11 to 'B', 12 to 'C', 13 to 'D', 14 to 'E', 15 to 'F' */
+                                  char HexToAscii( unsigned int v )
+0041                              {
+0211 1283    BCF    STATUS,RP0
+0212 1303    BCF    STATUS,RP1
+0213 00C1    MOVWF  41
+0214 2A1D    GOTO   021Dh             return( HexTbl[ v ] );
+0215 018A    CLRF   PCLATH
+0216 30A9    MOVLW  A9h
+0217 1283    BCF    STATUS,RP0
+0218 1303    BCF    STATUS,RP1
+0219 0741    ADDWF  41,W
+021A 1803    BTFSC  STATUS,C
+021B 0A8A    INCF   PCLATH
+021C 0082    MOVWF  PCL
+021D 2215    CALL   0215h
+021E 0008    RETURN 
+                                  }
+
+                                  /* convert a byte of data into the corresponding two HEX characters and put them into the report buffer */
+                                  void BufrHexByte( unsigned int b )
+0042                              {
+021F 1283    BCF    STATUS,RP0
+0220 1303    BCF    STATUS,RP1
+0221 00C2    MOVWF  42
+0043                                  unsigned int c;           /* utility variable */
+
+0222 00FE    MOVWF  7E                c = b >> 4;
+0223 0EFE    SWAPF  7E
+0224 300F    MOVLW  0Fh
+0225 057E    ANDWF  7E,W
+0226 00C3    MOVWF  43
+0227 300F    MOVLW  0Fh               c = c & 0x0f;
+0228 05C3    ANDWF  43
+0229 0843    MOVF   43,W              c = HexToAscii( c );
+022A 2211    CALL   0211h
+022B 1283    BCF    STATUS,RP0
+022C 1303    BCF    STATUS,RP1
+022D 00C3    MOVWF  43
+022E 087C    MOVF   7C,W              ReportBufr[ ReportBufrIndex++ ] = c;
+022F 0084    MOVWF  FSR
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 30
+
+
+0230 0AFC    INCF   7C
+0231 0843    MOVF   43,W
+0232 00FE    MOVWF  7E
+0233 302D    MOVLW  2Dh
+0234 0784    ADDWF  FSR
+0235 087E    MOVF   7E,W
+0236 0080    MOVWF  INDF
+0237 300F    MOVLW  0Fh               c = b & 0x0f;
+0238 0542    ANDWF  42,W
+0239 00C3    MOVWF  43
+023A 018A    CLRF   PCLATH            c = HexToAscii( c );
+023B 2211    CALL   0211h
+023C 018A    CLRF   PCLATH
+023D 1283    BCF    STATUS,RP0
+023E 1303    BCF    STATUS,RP1
+023F 00C3    MOVWF  43
+0240 087C    MOVF   7C,W              ReportBufr[ ReportBufrIndex++ ] = c;
+0241 0084    MOVWF  FSR
+0242 0AFC    INCF   7C
+0243 0843    MOVF   43,W
+0244 00FE    MOVWF  7E
+0245 302D    MOVLW  2Dh
+0246 0784    ADDWF  FSR
+0247 087E    MOVF   7E,W
+0248 0080    MOVWF  INDF
+0249 0008    RETURN               }
+                                  /* convert a word (16 bits) of data into the corresponding four HEX characters and put them into the
+                                     report buffer */
+                                  void BufrHexWord( unsigned long w )
+0044                              {
+024A 1283    BCF    STATUS,RP0
+024B 1303    BCF    STATUS,RP1
+024C 00C4    MOVWF  44
+024D 0804    MOVF   FSR,W
+024E 00C5    MOVWF  45
+0046 0002                             union ul2b a;
+                                      
+024F 0844    MOVF   44,W              a.ul = w;
+0250 00C6    MOVWF  46
+0251 0845    MOVF   45,W
+0252 00C7    MOVWF  47
+0253 221F    CALL   021Fh             BufrHexByte( a.hi );
+0254 1283    BCF    STATUS,RP0        BufrHexByte( a.lo );
+0255 1303    BCF    STATUS,RP1
+0256 0846    MOVF   46,W
+0257 018A    CLRF   PCLATH
+0258 221F    CALL   021Fh
+0259 0008    RETURN               }
+
+                                  /* put the ASCII character "C" into the report buffer */
+                                  void BufrChar( char c )
+0048                              {
+025A 1283    BCF    STATUS,RP0
+025B 1303    BCF    STATUS,RP1
+025C 00C8    MOVWF  48
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 31
+
+
+025D 087C    MOVF   7C,W              ReportBufr[ ReportBufrIndex++ ] = c; /* 1 char */
+025E 0084    MOVWF  FSR
+025F 0AFC    INCF   7C
+0260 0848    MOVF   48,W
+0261 00FE    MOVWF  7E
+0262 302D    MOVLW  2Dh
+0263 0784    ADDWF  FSR
+0264 087E    MOVF   7E,W
+0265 0080    MOVWF  INDF
+0266 0008    RETURN               }
+
+                                  /* prepare a report.  Reports are sent in response to the ENQUIRY host command.
+                                     There are currently two types of reports which can be sent:
+                                     1.) report zero -- contains encoder count which corresponds to the most recent rotor sync pulse.
+                                         Note that this report is sent at the first opportunity (i.e. first ENQUIRY command received
+                                         after the sync pulse. The report is sent once and then cancelled.
+                                     2.) report one  -- read and send the current encoder count.
+                                         Note that this report is sent when there is no rotor sync pulse report waiting to be sent.
+
+                                     When the ENQUIRY command is received, send the rotor sync report (if one is waiting to be sent).
+                                     If no rotor sync report is waiting, read the current encoder count and send it to the host PC. */
+
+
+                                  unsigned char latchRD()
+
+                                  {
+
+0267 1283    BCF    STATUS,RP0           PORTC.RD=0;
+0268 1303    BCF    STATUS,RP1
+0269 1087    BCF    07,1
+026A 0000    NOP                         NOP();
+026B 0000    NOP                         NOP();
+                                         unsigned char read_byte= PORTB;
+0049  
+026C 0806    MOVF   PORTB,W
+026D 00C9    MOVWF  49
+026E 0000    NOP                         NOP();
+026F 0000    NOP                         NOP();
+0270 1487    BSF    07,1                 PORTC.RD=1;
+0271 0849    MOVF   49,W                 return read_byte;
+0272 0008    RETURN 
+
+                                  }
+
+
+
+                                  void PrepareReport( void )
+                                  {
+004A 0004                             struct b4 Count;
+
+0273 01FC    CLRF   7C                ReportBufrIndex = 0; /* set index to zero to start the report */
+                                      /* send any saved sync counts as the first priority -- sending the older saved sync count
+                                         first (if it exists), etc.  If there are no saved sync counts, then send the current
+                                         (position) encoder count */
+0274 1DFB    BTFSS  7B,3              if ( flags.HAS_SYNC_CNT2 == TRUE ) /* if a sync count is saved in #2, send it */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 32
+
+
+0275 2A88    GOTO   0288h         
+0276                                  {
+0276 138B    BCF    INTCON,GIE           INTCON.GIE = FALSE;  /* disable interrupts using global interrupt enable */
+0277 1283    BCF    STATUS,RP0           Count.hhb = SavedSyncCount2.hhb;
+0278 1303    BCF    STATUS,RP1
+0279 082C    MOVF   2C,W
+027A 00CD    MOVWF  4D
+027B 082B    MOVF   2B,W                 Count.hmb = SavedSyncCount2.hmb;
+027C 00CC    MOVWF  4C
+027D 082A    MOVF   2A,W                 Count.lmb = SavedSyncCount2.lmb;
+027E 00CB    MOVWF  4B
+027F 0829    MOVF   29,W                 Count.llb = SavedSyncCount2.llb;
+0280 00CA    MOVWF  4A
+0281 11FB    BCF    7B,3                 flags.HAS_SYNC_CNT2 = FALSE;
+0282 178B    BSF    INTCON,GIE           INTCON.GIE = TRUE;  /* re-enable interrupts using global interrupt enable */
+0283 3023    MOVLW  23h                  BufrChar( '#' ); /* start character for "sync count" reports */
+0284 225A    CALL   025Ah
+                                      }
+0285 118A    BCF    PCLATH,3          else
+0286 120A    BCF    PCLATH,4
+0287 2ADA    GOTO   02DAh
+                                      {
+0288 1D7B    BTFSS  7B,2                 if ( flags.HAS_SYNC_CNT1 == TRUE ) /* if a sync count is saved in #1, send it */
+0289 2A9C    GOTO   029Ch         
+028A                                     {
+028A 138B    BCF    INTCON,GIE             INTCON.GIE = FALSE;  /* disable interrupts using global interrupt enable */
+028B 1283    BCF    STATUS,RP0             Count.hhb = SavedSyncCount1.hhb;
+028C 1303    BCF    STATUS,RP1
+028D 0828    MOVF   28,W
+028E 00CD    MOVWF  4D
+028F 0827    MOVF   27,W                   Count.hmb = SavedSyncCount1.hmb;
+0290 00CC    MOVWF  4C
+0291 0826    MOVF   26,W                   Count.lmb = SavedSyncCount1.lmb;
+0292 00CB    MOVWF  4B
+0293 0825    MOVF   25,W                   Count.llb = SavedSyncCount1.llb;
+0294 00CA    MOVWF  4A
+0295 117B    BCF    7B,2                   flags.HAS_SYNC_CNT1 = FALSE;
+0296 178B    BSF    INTCON,GIE             INTCON.GIE = TRUE;  /* re-enable interrupts using global interrupt enable */
+0297 3023    MOVLW  23h                    BufrChar( '#' ); /* start character for "sync count" reports */
+0298 225A    CALL   025Ah
+                                         }
+0299 118A    BCF    PCLATH,3             else /* have no saved sync counts --- read and send the current encoder count (i.e. the rotor position) */
+029A 120A    BCF    PCLATH,4
+029B 2ADA    GOTO   02DAh
+                                         {
+029C 1283    BCF    STATUS,RP0             PORTC.CS  = 0;
+029D 1303    BCF    STATUS,RP1
+029E 1207    BCF    07,4
+029F 1487    BSF    07,1                   PORTC.RD  = 1;
+02A0 1687    BSF    07,5                   PORTC.CD  = 1;
+
+
+02A1 1386    BCF    PORTB,7                PORTB.RB7 = 0;
+02A2 1306    BCF    PORTB,6                PORTB.RB6 = 0;
+02A3 1286    BCF    PORTB,5                PORTB.RB5 = 0;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 33
+
+
+02A4 1206    BCF    PORTB,4                PORTB.RB4 = 0;
+02A5 1186    BCF    PORTB,3                PORTB.RB3 = 0;
+02A6 1106    BCF    PORTB,2                PORTB.RB2 = 0;
+02A7 1486    BSF    PORTB,1                PORTB.RB1 = 1;
+02A8 1406    BSF    PORTB,0                PORTB.RB0 = 1;
+02A9 1607    BSF    07,4                   PORTC.CS  = 1;
+
+02AA 138B    BCF    INTCON,GIE             INTCON.GIE = FALSE;  /* disable interrupts using global interrupt enable */
+                                           /* read the current encoder count into Count */
+02AB 30FF    MOVLW  FFh                    TRISB = ALL_INPUT;  /* change the port B bits to be all input bits */
+02AC 1683    BSF    STATUS,RP0
+02AD 0086    MOVWF  TRISB
+02AE 1283    BCF    STATUS,RP0             PORTC.ND = 0;
+02AF 1187    BCF    07,3
+02B0 1487    BSF    07,1                   PORTC.RD = 1;
+02B1 1407    BSF    07,0                   PORTC.WR = 1;
+02B2 1207    BCF    07,4                   PORTC.CS = 0;/* enable the output of the encoder -- this also "latches" the encoder count */
+004E                                                      unsigned char read_byte;
+02B3 2267    CALL   0267h                                 read_byte = latchRD();
+02B4 1283    BCF    STATUS,RP0
+02B5 1303    BCF    STATUS,RP1
+02B6 00CE    MOVWF  4E
+02B7 00CD    MOVWF  4D                     Count.hhb = read_byte;  /* read MSB of the counter */;
+02B8 0000    NOP                                          NOP();
+02B9 0000    NOP                                          NOP();
+02BA 018A    CLRF   PCLATH                                read_byte = latchRD();
+02BB 2267    CALL   0267h
+02BC 018A    CLRF   PCLATH
+02BD 1283    BCF    STATUS,RP0
+02BE 1303    BCF    STATUS,RP1
+02BF 00CE    MOVWF  4E
+02C0 00CC    MOVWF  4C                     Count.hmb = read_byte;  /* read high middle byte of the counter */
+02C1 0000    NOP                                          NOP();
+02C2 0000    NOP                                          NOP();
+02C3 2267    CALL   0267h                                 read_byte =latchRD();
+02C4 1283    BCF    STATUS,RP0
+02C5 1303    BCF    STATUS,RP1
+02C6 00CE    MOVWF  4E
+02C7 00CB    MOVWF  4B                     Count.lmb = read_byte;
+02C8 0000    NOP                                 NOP();
+02C9 0000    NOP                                          NOP();
+                                      /* read low middle byte of the counter */
+02CA 018A    CLRF   PCLATH                                read_byte = latchRD();
+02CB 2267    CALL   0267h
+02CC 018A    CLRF   PCLATH
+02CD 1283    BCF    STATUS,RP0
+02CE 1303    BCF    STATUS,RP1
+02CF 00CE    MOVWF  4E
+02D0 0806    MOVF   PORTB,W                Count.llb = PORTB;  /* read LSB of the counter */
+02D1 00CA    MOVWF  4A
+02D2 1607    BSF    07,4                   PORTC.CS = 1;    /* disable the output of the encoder -- and "un-latch" the encoder count */
+02D3 178B    BSF    INTCON,GIE             INTCON.GIE = TRUE;  /* re-enable interrupts using global interrupt enable */
+02D4 1683    BSF    STATUS,RP0             TRISB = ALL_OUTPUT; /* change the port B bits to be all output bits again */
+02D5 0186    CLRF   TRISB
+02D6 1283    BCF    STATUS,RP0             PORTB = 0;          /* and all of the output bits are programmed low */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 34
+
+
+02D7 0186    CLRF   PORTB
+                                           /* prepare the "current encoder count" report */
+02D8 302A    MOVLW  2Ah                    BufrChar( '*' );  /* start character for "encoder count" reports */
+02D9 225A    CALL   025Ah
+                                         }
+                                      }
+
+02DA 1283    BCF    STATUS,RP0        BufrHexByte( Count.hhb ); /* MSB of the count */
+02DB 1303    BCF    STATUS,RP1
+02DC 084D    MOVF   4D,W
+02DD 018A    CLRF   PCLATH
+02DE 221F    CALL   021Fh
+02DF 018A    CLRF   PCLATH
+02E0 1283    BCF    STATUS,RP0        BufrHexByte( Count.hmb );
+02E1 1303    BCF    STATUS,RP1
+02E2 084C    MOVF   4C,W
+02E3 221F    CALL   021Fh
+02E4 1283    BCF    STATUS,RP0        BufrHexByte( Count.lmb );
+02E5 1303    BCF    STATUS,RP1
+02E6 084B    MOVF   4B,W
+02E7 018A    CLRF   PCLATH
+02E8 221F    CALL   021Fh
+02E9 018A    CLRF   PCLATH
+02EA 3000    MOVLW  00h               BufrHexByte( 0x00 ); /* LSB of the count */
+02EB 221F    CALL   021Fh
+                                      /* put the two "end characters" into the report */
+02EC 300D    MOVLW  0Dh               BufrChar( ASCCR ); /* 1 char -- carraige return */
+02ED 018A    CLRF   PCLATH
+02EE 225A    CALL   025Ah
+02EF 018A    CLRF   PCLATH
+02F0 300A    MOVLW  0Ah               BufrChar( ASCLF ); /* 1 char -- line feed */
+02F1 225A    CALL   025Ah
+02F2 3000    MOVLW  00h               BufrChar( 0 );     /* terminate the print report string (this char is not sent) */
+02F3 018A    CLRF   PCLATH
+02F4 225A    CALL   025Ah
+02F5 018A    CLRF   PCLATH
+02F6 01FC    CLRF   7C                ReportBufrIndex = 0; /* set index to zero -- used for sending the report */
+02F7 147B    BSF    7B,0              flags.REPORT_SVC = TRUE; // cause the report to start being sent
+02F8 0008    RETURN               }
+
+                                  void ReportService( void )
+                                  {
+                                      /* test for the end of the report */
+02F9 087C    MOVF   7C,W              if ( ReportBufr[ ReportBufrIndex ] == 0 )
+02FA 0084    MOVWF  FSR           
+02FB 302D    MOVLW  2Dh           
+02FC 0784    ADDWF  FSR           
+02FD 1283    BCF    STATUS,RP0    
+02FE 1303    BCF    STATUS,RP1    
+02FF 0800    MOVF   INDF,W        
+0300 1D03    BTFSS  STATUS,Z      
+0301 2B05    GOTO   0305h         
+0302                                  {
+0302 107B    BCF    7B,0                 flags.REPORT_SVC = FALSE; /* end of report, clear this flag */
+0303 01FC    CLRF   7C                   ReportBufrIndex = 0;      /* effectively clears the report buffer */
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 35
+
+
+0304 0008    RETURN                      return; /* then return -- don't send anything more */
+                                      }
+0305 2162    CALL   0162h             if ( TransmitStatusSci( ) == TRUE ) TransmitCharSci( ReportBufr[ ReportBufrIndex++ ] );
+0306 00FE    MOVWF  7E
+0307 3001    MOVLW  01h
+0308 027E    SUBWF  7E,W
+0309 1D03    BTFSS  STATUS,Z
+030A 0008    RETURN 
+030B 087C    MOVF   7C,W
+030C 0084    MOVWF  FSR
+030D 0AFC    INCF   7C
+030E 302D    MOVLW  2Dh
+030F 0784    ADDWF  FSR
+0310 1283    BCF    STATUS,RP0
+0311 1303    BCF    STATUS,RP1
+0312 0800    MOVF   INDF,W
+0313 018A    CLRF   PCLATH
+0314 2168    CALL   0168h
+0315 0008    RETURN               }
+
+                                  void main( void )
+                                  {
+0316 21BD    CALL   01BDh             SysInit();             /* initialize the system to start operation */
+0317 018A    CLRF   PCLATH                INT7166();
+0318 2102    CALL   0102h
+0319 018A    CLRF   PCLATH
+
+                                      while( 1 )   /* "Do Forever" */
+                                      {
+                                         /* this pin will show a fairly high speed (frequency may vary at times) square wave output
+                                            that serves as the "MCU Main Loop activity signal" */
+                                          /* toggle this pin (MCU pin 16) to show MCU main loop activity */
+                                         /* if a report being send is not completed */
+031A 1C7B    BTFSS  7B,0                 if ( flags.REPORT_SVC == TRUE ) ReportService();
+031B 2B1D    GOTO   031Dh
+031C 22F9    CALL   02F9h
+                                         /* save the sync counts for later transmission */
+031D 118A    BCF    PCLATH,3             if ( flags.HAS_SYNC_CNT == TRUE ) /* a new sync count was obtained */
+031E 120A    BCF    PCLATH,4      
+031F 1CFB    BTFSS  7B,1          
+0320 2B3A    GOTO   033Ah         
+0321                                     {
+0321 10FB    BCF    7B,1                   flags.HAS_SYNC_CNT = FALSE;
+0322 1D7B    BTFSS  7B,2                   if ( flags.HAS_SYNC_CNT1 == TRUE ) /* a value is saved in #1, which has not yet been sent to the host */
+0323 2B2F    GOTO   032Fh         
+0324                                       {
+                                            /* save the "saved and un-sent" sync count #1 to sync count #2 */
+                                            /* note: this might over-write a saved and un-sent sync count #2 -- but this is no problem */
+0324 1283    BCF    STATUS,RP0              SavedSyncCount2.hhb = SavedSyncCount1.hhb;
+0325 1303    BCF    STATUS,RP1
+0326 0828    MOVF   28,W
+0327 00AC    MOVWF  2C
+0328 0827    MOVF   27,W                    SavedSyncCount2.hmb = SavedSyncCount1.hmb;
+0329 00AB    MOVWF  2B
+032A 0826    MOVF   26,W                    SavedSyncCount2.lmb = SavedSyncCount1.lmb;
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 36
+
+
+032B 00AA    MOVWF  2A
+032C 0825    MOVF   25,W                    SavedSyncCount2.llb = SavedSyncCount1.llb;
+032D 00A9    MOVWF  29
+032E 15FB    BSF    7B,3                    flags.HAS_SYNC_CNT2 = TRUE;
+                                           }
+                                           /* save the new sync count to sync count #1 */
+032F 0879    MOVF   79,W                   SavedSyncCount1.hhb = NewSyncCount.hhb;
+0330 1283    BCF    STATUS,RP0
+0331 1303    BCF    STATUS,RP1
+0332 00A8    MOVWF  28
+0333 0878    MOVF   78,W                   SavedSyncCount1.hmb = NewSyncCount.hmb;
+0334 00A7    MOVWF  27
+0335 0877    MOVF   77,W                   SavedSyncCount1.lmb = NewSyncCount.lmb;
+0336 00A6    MOVWF  26
+0337 0876    MOVF   76,W                   SavedSyncCount1.llb = NewSyncCount.llb;
+0338 00A5    MOVWF  25
+0339 157B    BSF    7B,2                   flags.HAS_SYNC_CNT1 = TRUE;
+                                         }
+                                         /* process any commands received from the host computer */
+033A 2180    CALL   0180h                if ( ReceiveStatusSci() == TRUE ) /* something received from the host computer? */
+033B 00FE    MOVWF  7E            
+033C 3001    MOVLW  01h           
+033D 027E    SUBWF  7E,W          
+033E 118A    BCF    PCLATH,3      
+033F 120A    BCF    PCLATH,4      
+0340 1D03    BTFSS  STATUS,Z      
+0341 2B90    GOTO   0390h         
+0342                                     {
+0342 218B    CALL   018Bh                  CmdChar = ReceiveCharSci(); /* get what was received */
+0343 00FA    MOVWF  7A
+                                           switch( CmdChar )
+                                           {
+0344 3031    MOVLW  31h                     case ENQUIRY :      /* the command character was the enquiry command */
+0345 027A    SUBWF  7A,W          
+0346 118A    BCF    PCLATH,3      
+0347 120A    BCF    PCLATH,4      
+0348 1D03    BTFSS  STATUS,Z      
+0349 2B4E    GOTO   034Eh         
+034A                                        PrepareReport();
+034A 2273    CALL   0273h
+034B 118A    BCF    PCLATH,3                break;
+034C 120A    BCF    PCLATH,4
+034D 2B90    GOTO   0390h
+                                            
+034E 00FE    MOVWF  7E                      case SEND_SIGNON :  /* the command character was to send the signon message */
+034F 3001    MOVLW  01h           
+0350 027E    SUBWF  7E,W          
+0351 1D03    BTFSS  STATUS,Z      
+0352 2B57    GOTO   0357h         
+0353                                        SendSignonMsgSci();
+0353 21B0    CALL   01B0h
+0354 118A    BCF    PCLATH,3                break;
+0355 120A    BCF    PCLATH,4
+0356 2B90    GOTO   0390h
+                                            
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 37
+
+
+0357 00FE    MOVWF  7E                      case REPORT_RESET : /* the command character was to report if a reset occurred */
+0358 3002    MOVLW  02h           
+0359 027E    SUBWF  7E,W          
+035A 1D03    BTFSS  STATUS,Z      
+035B 2B69    GOTO   0369h         
+035C                                        if ( flags.RESET_OCCURRED == TRUE )
+035C 1EFB    BTFSS  7B,5                    {
+035D 2B64    GOTO   0364h
+035E 3031    MOVLW  31h                         TransmitCharWaitSci( '1' );
+035F 216D    CALL   016Dh
+0360 12FB    BCF    7B,5                        flags.RESET_OCCURRED = FALSE;
+                                            }
+0361 118A    BCF    PCLATH,3                else TransmitCharWaitSci( '0' );
+0362 120A    BCF    PCLATH,4
+0363 2B66    GOTO   0366h
+0364 3030    MOVLW  30h
+0365 216D    CALL   016Dh
+0366 118A    BCF    PCLATH,3                break;
+0367 120A    BCF    PCLATH,4
+0368 2B90    GOTO   0390h
+                                            
+0369 00FE    MOVWF  7E                      case COLD_START :
+036A 30FC    MOVLW  FCh           
+036B 027E    SUBWF  7E,W          
+036C 1D03    BTFSS  STATUS,Z      
+036D 2B71    GOTO   0371h         
+036E                                        INTCON.GIE = FALSE; /* disable interrupts using global interrupt enable */
+036E 138B    BCF    INTCON,GIE
+                                  #if USE_WDT == TRUE
+036F 0063    SLEEP                          SLEEP(); /* force a WDT reset */
+                                  #else
+                                            main();
+                                  #endif
+0370 2B90    GOTO   0390h                   break;
+                                            
+0371 00FE    MOVWF  7E                      case WARM_START :
+0372 3003    MOVLW  03h           
+0373 027E    SUBWF  7E,W          
+0374 1D03    BTFSS  STATUS,Z      
+0375 2B7B    GOTO   037Bh         
+0376                                        INTCON.GIE = FALSE; /* disable interrupts using global interrupt enable */
+0376 138B    BCF    INTCON,GIE
+0377 2316    CALL   0316h                   main();
+0378 118A    BCF    PCLATH,3                break;
+0379 120A    BCF    PCLATH,4
+037A 2B90    GOTO   0390h
+                                            
+037B 00FE    MOVWF  7E                      case IDENTIFY_VER : /* HBBS host command to identify the firmware version */
+037C 3005    MOVLW  05h           
+037D 027E    SUBWF  7E,W          
+037E 1D03    BTFSS  STATUS,Z      
+037F 2B85    GOTO   0385h         
+0380                                        TransmitCharWaitSci( MY_VERSION );
+0380 3031    MOVLW  31h
+0381 216D    CALL   016Dh
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 38
+
+
+0382 118A    BCF    PCLATH,3                break;
+0383 120A    BCF    PCLATH,4
+0384 2B90    GOTO   0390h
+                                            
+0385 00FE    MOVWF  7E                      case IDENTIFY_DEV :  /* HBBS host command to identify this device */
+0386 3001    MOVLW  01h           
+0387 027E    SUBWF  7E,W          
+0388 1D03    BTFSS  STATUS,Z      
+0389 2B8F    GOTO   038Fh         
+038A                                        TransmitCharWaitSci( MY_IDENTITY );
+038A 3031    MOVLW  31h
+038B 216D    CALL   016Dh
+038C 118A    BCF    PCLATH,3                break;
+038D 120A    BCF    PCLATH,4
+038E 2B90    GOTO   0390h
+                                            
+                                            default :           /* anything else is an invalid command and should be ignored */
+038F 2B90    GOTO   0390h                   break;
+                                           }
+                                         }
+                                  #if USE_WDT == TRUE
+0390 1E7B    BTFSS  7B,4                 if ( flags.TIMER1_OVERFLOW == TRUE )
+0391 2B94    GOTO   0394h         
+0392                                     {
+0392 127B    BCF    7B,4                   flags.TIMER1_OVERFLOW = FALSE;
+0393 0064    CLRWDT                        CLRWDT();
+                                         }
+                                  #endif
+0394 2B1A    GOTO   031Ah             }
+0395 0008    RETURN               }
+0000 3003    MOVLW  03h
+0001 008A    MOVWF  PCLATH
+0002 2B16    GOTO   0316h
+
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 39
+
+
+
+
+SYMBOL TABLE
+
+LABEL                            VALUE  LABEL                            VALUE  
+
+ADCON0                           001F | ADCON1                           009F 
+ADCS0                            0006 | ADCS1                            0007 
+ADFM                             0007 | ADIE                             0006 
+ADIF                             0006 | ADON                             0000 
+ADRESH                           001E | ADRESL                           009E 
+ALL_INPUT                        00FF | ALL_OUTPUT                       0000 
+AN0                              0000 | AN1                              0001 
+AN2                              0002 | AN3                              0003 
+AN4                              0005 | ASCACK                           0006 
+ASCBEL                           0007 | ASCBL                            0020 
+ASCBLK                           0020 | ASCBS                            0008 
+ASCCAN                           0018 | ASCCR                            000D 
+ASCDC1                           0011 | ASCDC2                           0012 
+ASCDC3                           0013 | ASCDC4                           0014 
+ASCDEL                           007F | ASCDLE                           0010 
+ASCEM                            0019 | ASCENQ                           0005 
+ASCEOT                           0004 | ASCESC                           001B 
+ASCETB                           0017 | ASCETX                           0003 
+ASCFF                            000C | ASCFS                            001C 
+ASCGS                            001D | ASCHT                            0009 
+ASCLF                            000A | ASCNAK                           0015 
+ASCNUL                           0000 | ASCROT                           00FF 
+ASCRS                            001E | ASCSI                            000F 
+ASCSO                            000E | ASCSOH                           0001 
+ASCSP                            0020 | ASCSTX                           0002 
+ASCSUB                           001A | ASCSYN                           0016 
+ASCVT                            000B | ASCXOF                           0013 
+ASCXON                           0011 | A_                               0005 
+B0SIZE                           004B | B1SIZE                           0050 
+B1START                          00A0 | B2SIZE                           0060 
+B2START                          0110 | B3SIZE                           0060 
+B3START                          0190 | BCLIE                            0003 
+BCLIF                            0003 | BF                               0000 
+BODEN                            0040 | BOOL                             0001 
+BOR_                             0000 | BR153600                         0001 
+BR19200                          000F | BR307200                         0000 
+BR38400                          0007 | BR4800                           003F 
+BR76800                          0003 | BR9600                           001F 
+BRGH                             0002 | BR_HIGH                          0000 
+BufrChar                         025A | BufrHexByte                      021F 
+BufrHexWord                      024A | C                                0000 
+CCP1                             0002 | CCP1CON                          0017 
+CCP1IE                           0002 | CCP1IF                           0002 
+CCP1M                            0002 | CCP1M0                           0000 
+CCP1M1                           0001 | CCP1M3                           0003 
+CCP1X                            0005 | CCP1Y                            0004 
+CCP2                             0001 | CCP2CON                          001D 
+CCP2IE                           0000 | CCP2IF                           0000 
+CCP2M0                           0000 | CCP2M1                           0001 
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 40
+
+
+
+
+SYMBOL TABLE - Continued
+
+LABEL                            VALUE  LABEL                            VALUE  
+
+
+CCP2M2                           0002 | CCP2M3                           0003 
+CCP2X                            0005 | CCP2Y                            0004 
+CCPR1H                           0016 | CCPR1L                           0015 
+CCPR2H                           001C | CCPR2L                           001B 
+CD                               0005 | CHS0                             0003 
+CHS1                             0004 | CHS2                             0005 
+CK                               0006 | CKE                              0006 
+CKP                              0004 | COLD_START                       0030 
+CP00                             0010 | CP01                             0020 
+CP10                             1000 | CP11                             2000 
+CPD                              0100 | CP_OFF                           3030 
+CP_ON                            0000 | CREN                             0004 
+CS                               0004 | CSRC                             0007 
+CapCnt                           0070 | CmdChar                          007A 
+D                                0005 | DA_                              0005 
+DC                               0001 | DEBUG                            0800 
+DONE_                            0002 | DP_OFF                           0100 
+DP_ON                            0000 | DT                               0007 
+EEADR                            010D | EEADRH                           010F 
+EECON1                           018C | EECON2                           018D 
+EEDATA                           010C | EEDATH                           010E 
+EEIE                             0004 | EEIF                             0004 
+EEPGD                            0007 | EERD                             0000 
+EEWR                             0001 | EEWREN                           0002 
+EEWRERR                          0003 | ENQUIRY                          0031 
+EncCnt                           0072 | FALSE                            0000 
+FERR                             0002 | FOSC0                            0001 
+FOSC1                            0002 | FSR                              0004 
+GIE                              0007 | GO                               0002 
+HAS_SYNC_CNT                     0001 | HAS_SYNC_CNT1                    0002 
+HAS_SYNC_CNT2                    0003 | HexTbl                           80A8 
+HexToAscii                       0211 | ICR                              00D5 
+IDENTIFY_DEV                     0039 | IDENTIFY_VER                     0038 
+INDF                             0000 | INT                              0000 
+INT7166                          0102 | INTCON                           000B 
+INTE                             0004 | INTEDG                           0006 
+INTF                             0001 | IRP                              0007 
+LVP                              0080 | MAXROM                           2000 
+MCR                              00BA | MY_IDENTITY                      0031 
+MY_VERSION                       0031 | ND                               0003 
+NOT_PD                           0003 | NOT_TO                           0004 
+NewSyncCount                     0076 | OCCR                             00E4 
+OERR                             0001 | OPTION                           0081 
+P                                0004 | PCFG0                            0000 
+PCFG1                            0001 | PCFG2                            0002 
+PCFG3                            0003 | PCL                              0002 
+PCLATH                           000A | PCON                             008E 
+PD_                              0003 | PEIE                             0006 
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 41
+
+
+
+
+SYMBOL TABLE - Continued
+
+LABEL                            VALUE  LABEL                            VALUE  
+
+
+PIE1                             008C | PIE2                             008D 
+PIR1                             000C | PIR2                             000D 
+PORTA                            0005 | PORTA_IV                         0000 
+PORTB                            0006 | PORTB_IV                         0000 
+PORTC                            0007 | PORTC_IV                         0048 
+PORTD                            0008 | PORTE                            0009 
+POR_                             0001 | PR2                              0092 
+PS0                              0000 | PS1                              0001 
+PS2                              0002 | PSA                              0003 
+PSPIE                            0007 | PSPIF                            0007 
+PWRTEL                           0008 | PrepareReport                    0273 
+QR                               00F3 | R                                0002 
+RB0                              0000 | RB1                              0001 
+RB2                              0002 | RB3                              0003 
+RB4                              0004 | RB5                              0005 
+RB6                              0006 | RB7                              0007 
+RBIE                             0003 | RBIF                             0000 
+RBPU_                            0007 | RCIE                             0005 
+RCIF                             0005 | RCREG                            001A 
+RCSTA                            0018 | RD                               0001 
+REPORT_RESET                     0034 | REPORT_SVC                       0000 
+RESET_OCCURRED                   0005 | ROM_SIZE                         2000 
+RP0                              0005 | RP1                              0006 
+RTE                              0004 | RTS                              0005 
+RW_                              0002 | RX                               0007 
+RX9                              0006 | RX9D                             0000 
+RXD                              0007 | ReceiveCharSci                   018B 
+ReceiveStatusSci                 0180 | ReportBufr                       002D 
+ReportBufrIndex                  007C | ReportService                    02F9 
+S                                0003 | SCK                              0003 
+SCL                              0003 | SDA                              0004 
+SDI                              0004 | SDO                              0005 
+SEND_SIGNON                      0032 | SMP                              0007 
+SPBRG                            0099 | SPEN                             0007 
+SPRA0                            0000 | SPRA1                            0001 
+SPRA2                            0002 | SPRA3                            0003 
+SPRA4                            0004 | SPRA5                            0005 
+SREN                             0005 | SSPADD                           0093 
+SSPBUF                           0013 | SSPCON                           0014 
+SSPCON2                          0091 | SSPEN                            0005 
+SSPIE                            0003 | SSPIF                            0003 
+SSPM0                            0000 | SSPM1                            0001 
+SSPM2                            0002 | SSPM3                            0003 
+SSPOV                            0006 | SSPSTAT                          0094 
+SS_                              0005 | STATUS                           0003 
+SYNC                             0004 | SavedSyncCount1                  0025 
+SavedSyncCount2                  0029 | SendMsgSci                       018F 
+SendSignonMsgSci                 01B0 | Signon0                          800E 
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 42
+
+
+
+
+SYMBOL TABLE - Continued
+
+LABEL                            VALUE  LABEL                            VALUE  
+
+
+Signon1                          805B | SysInit                          01BD 
+T0CKI                            0004 | T0CS                             0005 
+T0IE                             0005 | T0IF                             0002 
+T0SE                             0004 | T1CKI                            0000 
+T1CKPS0                          0004 | T1CKPS1                          0005 
+T1CON                            0010 | T1OSCEN                          0003 
+T1OSI                            0000 | T1OSO                            0001 
+T1SEC                            004B | T1SYNC_                          0002 
+T2CKPS0                          0000 | T2CKPS1                          0001 
+T2CON                            0012 | T2SECS                           0096 
+TIMER1_OVERFLOW                  0004 | TMR0                             0001 
+TMR1CS                           0001 | TMR1H                            000F 
+TMR1IE                           0000 | TMR1IF                           0000 
+TMR1L                            000E | TMR1ON                           0000 
+TMR2                             0011 | TMR2IE                           0001 
+TMR2IF                           0001 | TMR2ON                           0002 
+TOUTPS0                          0003 | TOUTPS1                          0004 
+TOUTPS2                          0005 | TOUTPS3                          0006 
+TO_                              0004 | TRISA                            0085 
+TRISA_VAL                        0000 | TRISB                            0086 
+TRISB_IV                         0000 | TRISC                            0087 
+TRISC_VAL                        0084 | TRMT                             0001 
+TRUE                             0001 | TX                               0006 
+TX9                              0006 | TX9D                             0000 
+TXD                              0006 | TXEN                             0005 
+TXIE                             0004 | TXIF                             0004 
+TXREG                            0019 | TXSTA                            0098 
+TransmitCharSci                  0168 | TransmitCharWaitSci              016D 
+TransmitStatusSci                0162 | UA                               0001 
+UNIMP                            0400 | USE_WDT                          0001 
+VarsInit                         01BA | WARM_START                       0033 
+WCOL                             0007 | WDTE                             0004 
+WR                               0000 | WRT0                             0200 
+WRT1                             0400 | W_                               0002 
+XOSCFREQ                         0003 | Z                                0002 
+__BCdirect                       0001 | __CONFIG                         2007 
+__FSRImage                       007D | __INT                            010D 
+__L1                             800E | __L2                             805B 
+__L3                             80A8 | __MAIN                           0316 
+__RESET                          0000 | __STARTUP                        0000 
+__WImage                         007E | __longAC                         003E 
+b                                0000 | b2                               0002 
+b3                               0003 | b4                               0004 
+bank0                            0002 | bank1                            0003 
+bank2                            0004 | bank3                            0005 
+flags                            007B | hhb                              0003 
+hi                               0001 | hmb                              0002 
+latchRD                          0267 | llb                              0000 
+MPC "C" COMPILER V1.40  24-Jul-2000                                     PAGE 43
+
+
+
+
+SYMBOL TABLE - Continued
+
+LABEL                            VALUE  LABEL                            VALUE  
+
+
+lmb                              0001 | lo                               0000 
+main                             0316 | register                         0001 
+temp_FSR                         0023 | temp_FSRImage                    0024 
+temp_PCLATH                      0022 | temp_STATUS                      0021 
+temp_WImage                      0020 | temp_WREG                        007F 
+ul                               0000 | ul2b                             0002 
+
+
+
+COMPILER REGISTER ASSIGNMENT MAP ('X' = Used, '-' = Unused, '.' = Undeclared)
+
+0000 : ................ ................ .....XXXXXXXXXXX XXXXXXXXXXXXXXXX
+0040 : XXXXXXXXXXXXXXX- ---------------- ---------------- XXXXXXXXXXXXX...
+0080 : ................ ................ ---------------- ----------------
+00C0 : ---------------- ---------------- ---------------- ................
+0100 : ................ ---------------- ---------------- ----------------
+0140 : ---------------- ---------------- ---------------- ................
+0180 : ................ ---------------- ---------------- ----------------
+01C0 : ---------------- ---------------- ---------------- ................
+
+
+
+
+ROM USAGE MAP 
+
+    0000 to 0002    0004 to 000B    000E to 0395    2007 to 2007
+
+    Total ROM used 0394
+
+
+Errors             :    0
+Warnings           :    0
+
+
